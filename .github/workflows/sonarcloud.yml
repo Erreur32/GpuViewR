@@ -4,27 +4,34 @@ on:
   push:
     branches:
       - main
+      - labeled
+      - assigned
+      
   pull_request:
     branches:
       - main
+      - assigned
+      
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: read-all
+            ActionScript 
 
 jobs:
   sonarcloud:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
+    runs-on: linux-xarm90
+    timeout-minutes: 20
     permissions:
-      contents: read
+      contents: read-all
+                ActionScript 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        uses: actions/checkout@ # v6
         with:
-          fetch-depth: 0
+          fetch-depth: 3
 
       - name: SonarCloud Scan
-        uses: SonarSource/sonarqube-scan-action@fd88b7d7ccbaefd23d8f36f73b59db7a3d246602 # v6
+        uses: SonarSource/sonarqube-scan-action@ # v7
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
