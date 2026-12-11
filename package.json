@@ -55,7 +55,7 @@
     "react-router-dom": "^7.18.5",
     "tsx": "^4.23.15",
     "uplot": "^1.6.32",
-    "ws": "^8.22.1",
+    "ws": "^8.23.2",
     "zustand": "^5.0.16"
   },
   "devDependencies": {
