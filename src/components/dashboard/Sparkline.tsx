@@ -38,6 +38,7 @@ export default function Sparkline({
   const color = stroke || 'currentColor';
   return (
     <svg
+      aria-hidden="true"
       viewBox={`0 0 ${width} ${height}`}
       width={width}
       height={height}

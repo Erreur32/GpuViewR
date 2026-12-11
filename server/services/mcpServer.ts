@@ -88,7 +88,7 @@ const fail = (id: unknown, code: number, message: string) => ({ jsonrpc: '2.0', 
 
 function callTool(id: unknown, params: Json) {
   const tool = TOOLS.find((t) => t.name === params.name);
-  if (!tool) return fail(id, -32602, `Unknown tool: ${String(params.name)}`);
+  if (!tool) return fail(id, -32602, `Unknown tool: ${typeof params.name === 'string' ? params.name : JSON.stringify(params.name)}`);
   const args = params.arguments && typeof params.arguments === 'object' ? (params.arguments as Json) : {};
   try {
     return ok(id, { content: [{ type: 'text', text: JSON.stringify(tool.run(args)) }] });

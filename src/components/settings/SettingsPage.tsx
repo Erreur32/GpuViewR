@@ -76,16 +76,16 @@ function readGeneralSubTab(): GeneralSubTab {
 
 export default function SettingsPage() {
   const { t, i18n } = useTranslation();
-  const [generalTab, setGeneralTabState] = useState<GeneralSubTab>(readGeneralSubTab);
-  const setGeneralTab = (v: GeneralSubTab) => {
-    setGeneralTabState(v);
+  const [generalTab, setGeneralTab] = useState<GeneralSubTab>(readGeneralSubTab);
+  const selectGeneralTab = (v: GeneralSubTab) => {
+    setGeneralTab(v);
     try { localStorage.setItem(GENERAL_SUBTAB_KEY, v); } catch { /* storage disabled */ }
   };
   // ?section=user (header user menu > Profile) opens the User sub-tab.
   const [searchParams] = useSearchParams();
   const section = searchParams.get("section");
   useEffect(() => {
-    if (section === "user" || section === "dashboard") setGeneralTabState(section);
+    if (section === "user" || section === "dashboard") setGeneralTab(section);
   }, [section]);
   const {
     themeId,
@@ -331,12 +331,12 @@ export default function SettingsPage() {
 
       {tab === "general" && (
         <div className="space-y-6">
-          <div className="seg" role="group" aria-label={t("settings.tab_general")}>
+          <fieldset className="seg" aria-label={t("settings.tab_general")}>
             <button
               type="button"
               className="seg-btn inline-flex items-center gap-2"
               aria-pressed={generalTab === "dashboard"}
-              onClick={() => setGeneralTab("dashboard")}
+              onClick={() => selectGeneralTab("dashboard")}
             >
               <LayoutDashboard className="w-4 h-4" /> {t("settings.general_dashboard")}
             </button>
@@ -344,11 +344,11 @@ export default function SettingsPage() {
               type="button"
               className="seg-btn inline-flex items-center gap-2"
               aria-pressed={generalTab === "user"}
-              onClick={() => setGeneralTab("user")}
+              onClick={() => selectGeneralTab("user")}
             >
               <UserRound className="w-4 h-4" /> {t("settings.general_user")}
             </button>
-          </div>
+          </fieldset>
 
           {generalTab === "dashboard" && (
             <>

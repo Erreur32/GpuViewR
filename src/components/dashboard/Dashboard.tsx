@@ -509,7 +509,7 @@ function noSampleMessage(
   label: string,
   t: TFunction,
 ): string {
-  if (!host || host.kind !== "agent") return t("dashboard.no_gpu");
+  if (host?.kind !== "agent") return t("dashboard.no_gpu");
   const status = effectiveStatus(host);
   if (status === "online") return t("fleet.no_samples_yet");
   const age = host.last_seen === null ? null : formatRelative(Math.max(0, Math.floor(Date.now() / 1000) - host.last_seen));

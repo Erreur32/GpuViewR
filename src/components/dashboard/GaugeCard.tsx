@@ -187,7 +187,7 @@ function ArcGauge({
 
   return (
     <div className="relative w-full aspect-square max-w-[160px] mx-auto">
-      <svg viewBox="0 0 120 120" className="w-full h-full -rotate-[135deg]">
+      <svg aria-hidden="true" viewBox="0 0 120 120" className="w-full h-full -rotate-[135deg]">
         <defs>
           <linearGradient
             id={`gaugeGrad-${status}`}
