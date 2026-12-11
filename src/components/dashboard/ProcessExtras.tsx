@@ -1,3 +1,4 @@
+import type { TFunction } from 'i18next';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Box, Filter, History, Moon, Waypoints } from 'lucide-react';
@@ -12,7 +13,7 @@ const pill = (color: string) => ({
 });
 
 /** "in 21 min" / "dans 21 min" until an Ollama model unloads. */
-function untilText(epoch: number, t: (k: string, o?: Record<string, unknown>) => string): string {
+function untilText(epoch: number, t: TFunction): string {
   const min = Math.max(0, Math.round((epoch * 1000 - Date.now()) / 60_000));
   return min >= 60 ? t('dashboard.llm_unloads_h', { h: Math.round(min / 60) }) : t('dashboard.llm_unloads_min', { min });
 }
