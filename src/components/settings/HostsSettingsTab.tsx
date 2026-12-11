@@ -1,3 +1,4 @@
+import type { TFunction } from 'i18next';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Plus, KeyRound, Trash2, Terminal, Container, Server, AlertTriangle, RefreshCw, DownloadCloud, Power, PowerOff } from 'lucide-react';
@@ -148,7 +149,7 @@ export default function HostsSettingsTab() {
  *  at the source (NTP) instead of staying silently masked. */
 function ClockSkewBanner({
   offsetS, t,
-}: Readonly<{ offsetS: number; t: (key: string, opts?: Record<string, unknown>) => string }>) {
+}: Readonly<{ offsetS: number; t: TFunction }>) {
   const direction = offsetS > 0 ? t('hosts.clock_skew_behind') : t('hosts.clock_skew_ahead');
   return (
     <WarningBanner>
@@ -272,7 +273,7 @@ function ColorPickerButton({
 }: Readonly<{
   host: HostRecord;
   hostIdx: number;
-  t: (key: string, opts?: Record<string, unknown>) => string;
+  t: TFunction;
 }>) {
   const setColor = useHostsStore((s) => s.setColor);
   const { open, setOpen, rootRef } = useDropdown();
@@ -398,7 +399,7 @@ function InstallTypeCell({
 }: Readonly<{
   isLocal: boolean;
   installMode: AgentInstallMode | null;
-  t: (key: string, opts?: Record<string, unknown>) => string;
+  t: TFunction;
 }>) {
   if (isLocal) {
     return (
@@ -467,7 +468,7 @@ function VersionCell({
   /** systemd unit predates CAP_SYS_PTRACE, see lib/hostUnit.ts. */
   unitOutdated: boolean;
   kind: string;
-  t: (key: string, opts?: Record<string, unknown>) => string;
+  t: TFunction;
 }>) {
   if (isLocal) {
     return <span title={t('hosts.hub_version_help')}>v{HUB_VERSION}</span>;
@@ -531,7 +532,7 @@ function pickUpdateCmd(installMode: AgentInstallMode | null, hubOrigin: string):
 function AgentUpdateButton({
   t, agentVersion, installMode,
 }: Readonly<{
-  t: (key: string, opts?: Record<string, unknown>) => string;
+  t: TFunction;
   agentVersion: string;
   installMode: AgentInstallMode | null;
 }>) {
@@ -572,7 +573,7 @@ function AgentUpdateButton({
  *  CAP_SYS_PTRACE: GPU processes of root or of containers stay hidden on
  *  AMD). Auto-update can't fix it: the unit is root's, so the badge hands
  *  over the one root command that does. Click copies it. */
-function UnitUpgradeButton({ t }: Readonly<{ t: (key: string, opts?: Record<string, unknown>) => string }>) {
+function UnitUpgradeButton({ t }: Readonly<{ t: TFunction }>) {
   const hubOrigin = typeof globalThis.window === 'object' ? globalThis.location.origin : '';
   const cmd = pickUpdateCmd('systemd', hubOrigin).primary;
   const onClick = async () => {
@@ -657,7 +658,7 @@ function EnabledToggle({
   host, t,
 }: Readonly<{
   host: HostRecord;
-  t: (key: string, opts?: Record<string, unknown>) => string;
+  t: TFunction;
 }>) {
   const setEnabled = useHostsStore((s) => s.setEnabled);
   const enabled = host.status !== 'disabled';
@@ -714,7 +715,7 @@ function AutoUpdateToggle({
   host, t,
 }: Readonly<{
   host: HostRecord;
-  t: (key: string, opts?: Record<string, unknown>) => string;
+  t: TFunction;
 }>) {
   const setAutoUpdate = useHostsStore((s) => s.setAutoUpdate);
   const supported = isAgentSelfUpdatable(host.install_mode);
@@ -788,7 +789,7 @@ function ForceUpdateButton({
   host, t,
 }: Readonly<{
   host: HostRecord;
-  t: (key: string, opts?: Record<string, unknown>) => string;
+  t: TFunction;
 }>) {
   const forceUpdate = useHostsStore((s) => s.forceUpdate);
   const [busy, setBusy] = useState(false);

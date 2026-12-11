@@ -1,3 +1,4 @@
+import type { TFunction } from "i18next";
 import { useEffect } from "react";
 import { useParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
@@ -506,7 +507,7 @@ function PcieLinkBwTile({
 function noSampleMessage(
   host: HostRecord | undefined,
   label: string,
-  t: (key: string, opts?: Record<string, unknown>) => string,
+  t: TFunction,
 ): string {
   if (!host || host.kind !== "agent") return t("dashboard.no_gpu");
   const status = effectiveStatus(host);
