@@ -5,6 +5,17 @@ All notable changes to GpuViewR are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.14.3] - 2026-12-11
+
+### Changed
+
+- **Dependencies**: i18next 27.2.11 (major, from 25.10.10), express-rate-limit 8.7.5, mqtt 5.17.0, react-router-dom 7.18.7, ws 8.23.1 (agent: 8.23.0), zustand 5.1.0, autoprefixer 10.7.1, postcss 8.5.34, vite 8.4.1, cross-spawn 7.1.2, terser 5.51.4; dev: @types/node 22.20.7, @types/react 19.3.3, concurrently 10.1.0.
+- **CI**: `github/codeql-action` 3.39.5, `docker/login-action` 4.8.0, `ossf/scorecard-action` 2.6.0.
+
+### Fixed
+
+- **Type check with i18next 27**: components now take the translation function as i18next's `TFunction`; the hand-written signature no longer matched and `tsc --noEmit` failed. No runtime change.
+
 ## [0.14.2] - 2026-11-28
 
 ### Security
