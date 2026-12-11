@@ -56,7 +56,7 @@ export default function UsageArc({
         {/* SVG is rotated -180° around (cx,cy) so the half-circle that lives
             in the bottom half of the circle's path renders in the top half
             of the viewBox — i.e. opens upward, speedometer style. */}
-        <svg viewBox="0 0 200 120" className={`w-full h-full ${danger ? 'gauge-pulse' : ''}`}>
+        <svg aria-hidden="true" viewBox="0 0 200 120" className={`w-full h-full ${danger ? 'gauge-pulse' : ''}`}>
           <defs>
             {/* 5-band heat gradient. The arc group is rotated 180° around
                 (cx, cy), and userSpaceOnUse gradients follow the shape's

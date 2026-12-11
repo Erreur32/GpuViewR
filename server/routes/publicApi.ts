@@ -34,7 +34,7 @@ const ENDPOINTS = [
 ];
 
 function intParam(raw: unknown, fallback: number): number {
-  const n = Number.parseInt(String(raw ?? ''), 10);
+  const n = Number.parseInt(typeof raw === 'string' || typeof raw === 'number' ? String(raw) : '', 10);
   return Number.isFinite(n) && n >= 0 ? n : fallback;
 }
 
