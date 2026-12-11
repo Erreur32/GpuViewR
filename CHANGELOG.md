@@ -5,6 +5,14 @@ All notable changes to GpuViewR are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.14.4] - 2026-12-11
+
+### Security
+
+- **Docker base image (hub and agent)**: `node:22-trixie-slim` refreshed to the digest shipping Node 22.24.0 (December 2026 Node.js security releases; Snyk Container reported 13 high issues on 22.23.5, including a TLS session resumption authentication bypass).
+- **tar-fs 2.1.6** (via better-sqlite3 › prebuild-install): fixes a symlink traversal on tarball extraction (Snyk high).
+- **glob 14.0.9 / minimatch 11.0.12** (build-time only, via vite-plugin-pwa › workbox-build), forced through an npm override: fixes an `ignore` pattern bypass and two minimatch issues (Dependabot medium). The generated service worker precache is unchanged.
+
 ## [0.14.3] - 2026-12-11
 
 ### Changed
