@@ -107,10 +107,11 @@ jobs:
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           # Signs the agent bundle in the hub image. Never on a PR.
+          # The quotes keep the key, which has several lines, in one piece.
           build-args: |
             SIGN_AGENT=${{ github.event_name != 'pull_request' && matrix.image == 'gpuviewr' && '1' || '0' }}
           secrets: |
-            agent_signing_key=${{ github.event_name != 'pull_request' && matrix.image == 'gpuviewr' && secrets.AGENT_SIGNING_KEY || '' }}
+            "agent_signing_key=${{ github.event_name != 'pull_request' && matrix.image == 'gpuviewr' && secrets.AGENT_SIGNING_KEY || '' }}"
           cache-from: type=gha,scope=${{ matrix.cache_scope }}
           cache-to: type=gha,mode=max,scope=${{ matrix.cache_scope }}
           platforms: linux/amd64,linux/arm64
