@@ -164,7 +164,7 @@ router.patch('/:id', (req, res) => {
     // Cuts an already-connected agent immediately instead of waiting for
     // it to notice the rejected auth on its own reconnect cycle, and
     // pushes the new dot color to every connected browser right away.
-    if (patch.status === 'disabled') disconnectAgent(updated.id);
+    if (patch.status === 'disabled') disconnectAgent(updated.id, 'disabled');
     metricsBus.emit('host_status', { host_id: updated.id, status: patch.status, last_seen: updated.last_seen });
   }
   res.json({ host: stripSensitive(updated) });
@@ -195,6 +195,7 @@ async function handleRotate(req: Request, res: Response): Promise<void> {
   const token = generateToken();
   const token_hash = await bcrypt.hash(token, SALT_ROUNDS);
   HostsRepo.update(cur.id, { token_hash });
+  disconnectAgent(cur.id, 'rotated');
   // Return <host_id>.<token> so the rotated value is install-script
   // compatible out of the box — matches the enroll modal's bundle
   // format. The bcrypt hash is still computed on the raw secret half;
@@ -212,7 +213,7 @@ async function handleRotate(req: Request, res: Response): Promise<void> {
  *    200 { ok: true, version, size }   on success
  *    400 not an agent / not systemd
  *    404 host not found
- *    409 agent not currently connected
+ *    409 agent not currently connected, or it refuses hub updates
  *    503 bundle missing on this hub (build pipeline issue)
  */
 router.post('/:id/force-update', (req, res) => {
@@ -239,6 +240,7 @@ router.delete('/:id', (req, res) => {
   }
   const ok = HostsRepo.delete(req.params.id);
   if (!ok) return res.status(404).json({ error: 'Not found' });
+  disconnectAgent(req.params.id, 'removed');
   // Note: associated gpu_metrics / gpu_devices / alert_events rows are
   // kept by design for forensic / audit reasons. Jalon 5 will add an
   // optional ?purge_metrics=1 flag.

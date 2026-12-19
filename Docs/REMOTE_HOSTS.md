@@ -126,8 +126,24 @@ its SHA256 and swapped atomically, then the agent restarts:
 | macOS | Swapped in place, `launchctl kickstart -k` restarts the LaunchAgent |
 | Docker | Not supported: the bundle lives in the read-only image. Use `docker compose pull && docker compose up -d` |
 
+**Refusing hub updates on a machine.** The toggle lives on the hub, so it
+does not protect a machine from a compromised hub. To decide on the machine
+itself, install with `--no-hub-update` (`-NoHubUpdate` on Windows) or set
+`AGENT_HUB_UPDATES=0` in the agent's config: the agent then ignores every
+pushed bundle, and later installer runs keep the choice. Update it by
+re-running the installer (`--upgrade` on Linux). Docker agents always refuse.
+
 A cooldown (`AUTO_UPDATE_COOLDOWN_MS`, 5 minutes) prevents update loops.
 The toggle's tooltip shows the last check and last push per host.
 
 Auto-update replaces `agent.mjs` only, never the agent's config file. To
 change an agent's settings, re-run its installer.
+
+## Connection security
+
+- The agent sends its token in the `Authorization` header. Against a hub
+  older than v0.15 it falls back to the query string, where a reverse proxy
+  may log it: update the hub first.
+- `ws://` is not encrypted. Use it on a trusted LAN only, `wss://` elsewhere.
+- Deleting a host, disabling it or rotating its token cuts the running agent
+  at once.

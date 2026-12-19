@@ -1,7 +1,8 @@
 // WebSocket ingest path for remote agents (multi-host jalon 3).
 //
 // Auth model (cf. Docs/MULTI_HOST_PLAN.md §3):
-//  - token + host_id arrive as query string params at handshake
+//  - token + host_id arrive as handshake headers (Authorization: Bearer +
+//    X-GpuViewR-Host), or as query string params from agents before v0.15
 //  - host_id must NOT equal LOCAL_HOST_ID (self-loop guard)
 //  - hub looks up the host by id (kind must be 'agent', not 'disabled')
 //  - bcrypt.compare against the stored hash
@@ -35,6 +36,17 @@ import { recordRejection, type RejectionReason } from './agentRejections.js';
 const RATE_LIMIT_PER_SEC = 100;
 const LAST_SEEN_THROTTLE_MS = 1000;
 const PROTOCOL_VER = 1;
+/** Largest frame accepted from an agent. A process list with long command
+ *  lines stays far below; the ws default (100 MiB) also applied before auth. */
+const MAX_FRAME_BYTES = 1024 * 1024;
+/** Handshakes whose credentials are being checked at the same time. */
+const MAX_PENDING_AUTH = 50;
+/** Wrong tokens per caller, host and minute before refusing the upgrade. */
+const MAX_AUTH_FAILURES = 30;
+const AUTH_FAILURE_WINDOW_MS = 60_000;
+const MAX_TRACKED_CALLERS = 1000;
+/** Tells an agent that this hub reads the token from the headers. */
+const HEADER_AUTH_MARK = 'X-GpuViewR-Auth: header';
 /** Cooldown between auto-update pushes to the same host. Stops a hard
  *  crash-loop on the remote (agent crashes → systemd restarts → hello
  *  with same old version → another push) from saturating the WS.
@@ -118,7 +130,12 @@ export async function authenticateAgent(token: string, claimedHostId: string): P
   if (host?.kind !== 'agent' || !host.token_hash) return { host: null, reason: 'unknown_host' };
   if (host.status === 'disabled') return { host: null, reason: 'disabled' };
   const ok = await bcrypt.compare(token, host.token_hash);
-  return ok ? { host } : { host: null, reason: 'bad_token' };
+  if (!ok) return { host: null, reason: 'bad_token' };
+  // Deleted, disabled or rotated while bcrypt was running: read it again.
+  const current = HostsRepo.findById(claimedHostId);
+  if (!current) return { host: null, reason: 'unknown_host' };
+  if (current.status === 'disabled') return { host: null, reason: 'disabled' };
+  return current.token_hash === host.token_hash ? { host: current } : { host: null, reason: 'bad_token' };
 }
 
 /** Ensures the local-host row exists as kind='agent' for the sidecar.
@@ -289,6 +306,9 @@ export function forceAgentUpdate(
   if (!ws || ws.readyState !== WebSocket.OPEN) {
     return { ok: false, reason: 'agent not connected', status: 409 };
   }
+  if (refusesHubUpdates(host)) {
+    return { ok: false, reason: 'this machine refuses updates from the hub (AGENT_HUB_UPDATES=0)', status: 409 };
+  }
   const bundle = loadBundle(hubVersion);
   if (!bundle) return { ok: false, reason: 'bundle unavailable on this hub', status: 503 };
 
@@ -315,12 +335,6 @@ export function forceAgentUpdate(
   return { ok: true, version: hubVersion, size: bundle.size };
 }
 
-/** Force-closes a currently connected agent's live socket. Used when an
- *  admin flips a host to 'disabled' from Settings → Hosts — without this
- *  the agent keeps streaming until its own reconnect cycle stumbles into
- *  the rejected auth in authenticateAgent(). Returns false if the agent
- *  wasn't connected (nothing to do, the disabled status alone already
- *  blocks its next handshake). */
 /** Re-sends the LLM config to connected agents after a change: one host,
  *  or every agent when `hostId` is omitted (global rules). */
 export function pushLlmConfig(hostId?: string): void {
@@ -329,11 +343,38 @@ export function pushLlmConfig(hostId?: string): void {
   }
 }
 
-export function disconnectAgent(hostId: string): boolean {
+/** Why an admin action cuts a live agent. 4003 is reversible (the agent
+ *  keeps retrying); 4001 is what its next handshake would get anyway. */
+const DISCONNECT_CLOSE = {
+  disabled: [4003, 'Host disabled by admin'],
+  removed: [4001, 'Host removed'],
+  rotated: [4001, 'Token rotated'],
+} as const;
+
+/** Force-closes a connected agent after it was disabled, deleted or had its
+ *  token rotated: the token is only checked at the handshake. Returns false
+ *  if the agent wasn't connected. The socket leaves the registry at once, so
+ *  frames sent by an agent that ignores the close are dropped. */
+export function disconnectAgent(hostId: string, why: keyof typeof DISCONNECT_CLOSE): boolean {
   const ws = liveAgentSockets.get(hostId);
-  if (!ws || ws.readyState !== WebSocket.OPEN) return false;
-  ws.close(4003, 'Host disabled by admin');
+  if (!ws) return false;
+  liveAgentSockets.delete(hostId);
+  if (ws.readyState !== WebSocket.OPEN) return false;
+  const [code, reason] = DISCONNECT_CLOSE[why];
+  ws.close(code, reason);
   return true;
+}
+
+/** The machine's own setting (AGENT_HUB_UPDATES=0), declared in hello. The
+ *  agent enforces it; this only avoids pushing a bundle for nothing. */
+function refusesHubUpdates(host: HostRecord): boolean {
+  if (!host.capabilities) return false;
+  try {
+    const caps = JSON.parse(host.capabilities) as { hub_updates?: unknown } | null;
+    return caps?.hub_updates === false;
+  } catch {
+    return false;
+  }
 }
 
 /** Exported so the v0.6.5 scheduler (server/services/agentUpdateScheduler.ts)
@@ -352,6 +393,7 @@ export function maybePushAutoUpdate(ws: WebSocket, host: HostRecord, hubVersion:
   // KeepAlive relaunches node within ~1s of the agent's own exit(0),
   // same atomic-rename path as systemd (cf. Docs/MACOS_AGENT.md §8.2).
   if (host.install_mode !== 'systemd' && host.install_mode !== 'windows' && host.install_mode !== 'macos') return;
+  if (refusesHubUpdates(host)) return;
   // Gate 3: outdated.
   if (!isOlder(host.agent_version, hubVersion)) return;
   // Gate 4: cooldown — protect against crash-loop amplification.
@@ -393,7 +435,16 @@ export function setupAgentIngestWS(hubVersion: string): WebSocketServer {
   // for free.
   bootstrapCooldownFromDb();
 
-  const wss = new WebSocketServer({ noServer: true });
+  const wss = new WebSocketServer({
+    noServer: true,
+    maxPayload: MAX_FRAME_BYTES,
+    verifyClient: ({ req }, done) => {
+      if (pendingAuth >= MAX_PENDING_AUTH) return done(false, 503, 'Busy');
+      if (tooManyFailures(callerKey(req))) return done(false, 429, 'Too Many Requests');
+      done(true);
+    },
+  });
+  wss.on('headers', (headers) => headers.push(HEADER_AUTH_MARK));
 
   wss.on('connection', (ws, req) => {
     handleConnection(ws, req, hubVersion).catch((err) => {
@@ -416,6 +467,55 @@ function clientIp(req: IncomingMessage): string {
   return req.socket.remoteAddress || 'unknown';
 }
 
+let pendingAuth = 0;
+const authFailures = new Map<string, { count: number; since: number }>();
+
+/** Socket address, hop added by the reverse proxy (the last one) and claimed
+ *  host: agents behind one proxy or NAT must not lock each other out. */
+function callerKey(req: IncomingMessage): string {
+  const xff = req.headers['x-forwarded-for'];
+  const hop = typeof xff === 'string' ? xff.split(',').pop()!.trim().slice(0, 64) : '';
+  return `${req.socket.remoteAddress ?? ''}|${hop}|${readCredentials(req).hostId}`;
+}
+
+function tooManyFailures(key: string): boolean {
+  const entry = authFailures.get(key);
+  if (!entry) return false;
+  if (Date.now() - entry.since > AUTH_FAILURE_WINDOW_MS) {
+    authFailures.delete(key);
+    return false;
+  }
+  return entry.count >= MAX_AUTH_FAILURES;
+}
+
+function countFailure(key: string): void {
+  const now = Date.now();
+  const entry = authFailures.get(key);
+  if (entry && now - entry.since <= AUTH_FAILURE_WINDOW_MS) {
+    entry.count++;
+    return;
+  }
+  // Insertion order: the first key is the oldest window.
+  if (authFailures.size >= MAX_TRACKED_CALLERS) {
+    const oldest = authFailures.keys().next().value;
+    if (oldest !== undefined) authFailures.delete(oldest);
+  }
+  authFailures.delete(key);
+  authFailures.set(key, { count: 1, since: now });
+}
+
+/** Credentials of a handshake: headers first, query string for agents
+ *  before v0.15. */
+function readCredentials(req: IncomingMessage): { token: string; hostId: string } {
+  const authz = req.headers.authorization ?? '';
+  const hostHeader = req.headers['x-gpuviewr-host'];
+  if (authz.startsWith('Bearer ') && typeof hostHeader === 'string') {
+    return { token: authz.slice('Bearer '.length).trim(), hostId: hostHeader };
+  }
+  const query = new URLSearchParams((req.url ?? '').split('?')[1] ?? '');
+  return { token: query.get('token') ?? '', hostId: query.get('host_id') ?? '' };
+}
+
 /** Throttles the actual log line per (ip, host_id) pair so a fast
  *  reconnect loop from an unauthenticated caller can't flood
  *  `docker compose logs hub`. Every attempt is still recorded in the
@@ -429,21 +529,37 @@ function warnRejectionThrottled(ip: string, hostId: string, reason: RejectionRea
   const now = Date.now();
   const last = lastRejectionWarnAt.get(key) ?? 0;
   if (now - last < REJECTION_WARN_THROTTLE_MS) return;
+  if (lastRejectionWarnAt.size >= MAX_TRACKED_CALLERS) lastRejectionWarnAt.clear();
   lastRejectionWarnAt.set(key, now);
   logger.warn('agent', `Rejected connection from ${ip} (host_id=${hostId || '-'}, reason=${reason})`);
 }
 
 async function handleConnection(ws: WebSocket, req: IncomingMessage, hubVersion: string): Promise<void> {
-  const url = new URL(req.url || '/', 'http://localhost');
-  const token = url.searchParams.get('token') || '';
-  const claimedHostId = url.searchParams.get('host_id') || '';
+  // Before anything async: an 'error' without a listener (bad frame,
+  // frame too large) would take the whole hub down, even before auth.
+  let authenticatedId: string | null = null;
+  ws.on('error', (err) => {
+    if (authenticatedId) logger.warn('agent', `Socket error from ${authenticatedId}:`, err.message);
+    else logger.debug('agent', 'Socket error before authentication:', err.message);
+  });
 
-  const auth = await authenticateAgent(token, claimedHostId);
+  const { token, hostId: claimedHostId } = readCredentials(req);
+  pendingAuth++;
+  let auth: AuthOutcome;
+  try {
+    auth = await authenticateAgent(token, claimedHostId);
+  } finally {
+    pendingAuth--;
+  }
   if (!auth.host) {
     const ip = clientIp(req);
     const reason = auth.reason ?? 'unknown_host';
-    recordRejection({ ip, host_id: claimedHostId || '(empty)', reason });
-    warnRejectionThrottled(ip, claimedHostId, reason);
+    // Only a known host costs a bcrypt compare: that is what gets limited.
+    if (reason === 'bad_token') countFailure(callerKey(req));
+    // Caller-supplied, and it lands in the logs and the API.
+    const shownHostId = claimedHostId.slice(0, 64).replace(/[^\w.-]/g, '?');
+    recordRejection({ ip, host_id: shownHostId || '(empty)', reason });
+    warnRejectionThrottled(ip, shownHostId, reason);
     // 'disabled' gets the same code as the live force-disconnect (4003)
     // instead of the generic 4001 — an admin toggle is reversible at any
     // time, unlike a bad/rotated token, so the agent must tell these
@@ -452,6 +568,9 @@ async function handleConnection(ws: WebSocket, req: IncomingMessage, hubVersion:
     return;
   }
   const host = auth.host;
+  // Gone while its credentials were checked: 'close' has already fired.
+  if (ws.readyState !== WebSocket.OPEN) return;
+  authenticatedId = host.id;
 
   logger.success('agent', `Agent connected: ${host.id} (label=${host.label})`);
   HostsRepo.setRemoteAddr(host.id, normalizeRemoteAddr(clientIp(req)));
@@ -487,6 +606,8 @@ async function handleConnection(ws: WebSocket, req: IncomingMessage, hubVersion:
   let rateLimitWarned = false;
 
   ws.on('message', (data) => {
+    // Replaced or cut by an admin action: the close may still be pending.
+    if (liveAgentSockets.get(host.id) !== ws) return;
     const now = Date.now();
 
     messageWindow.push(now);
@@ -527,7 +648,6 @@ async function handleConnection(ws: WebSocket, req: IncomingMessage, hubVersion:
     // Don't flip offline here — the watchdog handles transient drops
     // so a 200ms blip during reconnect doesn't toggle the UI dot.
   });
-  ws.on('error', (err) => logger.warn('agent', `Socket error from ${host.id}:`, err.message));
 }
 
 function dispatchFrame(ws: WebSocket, host: HostRecord, frame: IncomingFrame, hubVersion: string): void {

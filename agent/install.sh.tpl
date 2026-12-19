@@ -20,6 +20,8 @@
 #   --force            skip the cross-mode guard (Docker agent already on this host)
 #   --no-ptrace        don't grant CAP_SYS_PTRACE (AMD: GPU processes owned by
 #                      other users, e.g. root containers, won't be listed)
+#   --no-hub-update    refuse the agent updates pushed by the hub (update with
+#                      --upgrade instead); kept by later runs
 #   --upgrade          refresh an existing install (bundle + systemd unit) from
 #                      its /etc/gpuviewr-agent.env, no token needed
 #
@@ -35,6 +37,7 @@ FEATURES="gpu,system,temps,processes"
 UNINSTALL=0
 FORCE=0
 PTRACE=1
+HUB_UPDATES=1
 UPGRADE=0
 
 SERVICE_USER="gpuviewr-agent"
@@ -62,8 +65,9 @@ while [[ $# -gt 0 ]]; do
     --uninstall)  UNINSTALL=1; shift ;;
     --force)      FORCE=1; shift ;;
     --no-ptrace)  PTRACE=0; shift ;;
+    --no-hub-update) HUB_UPDATES=0; shift ;;
     --upgrade)    UPGRADE=1; shift ;;
-    -h|--help)    sed -n '2,26p' "$0" | sed 's/^# //; s/^#//'; exit 0 ;;
+    -h|--help)    sed -n '2,28p' "$0" | sed 's/^# //; s/^#//'; exit 0 ;;
     *)            die "Unknown flag: $1" ;;
   esac
 done
@@ -115,6 +119,8 @@ if [[ $UPGRADE -eq 1 ]]; then
   [[ "$(env_get GPUVIEWR_NO_PTRACE)" != "1" ]] || PTRACE=0
 fi
 LOG_LEVEL_VALUE="$(env_get LOG_LEVEL)"; LOG_LEVEL_VALUE="${LOG_LEVEL_VALUE:-info}"
+# A machine that refuses hub updates keeps refusing them.
+[[ "$(env_get AGENT_HUB_UPDATES)" != "0" ]] || HUB_UPDATES=0
 
 # ──────────────────────────────────────────────────────────────────────
 # Validate required flags (fresh install)
@@ -279,7 +285,7 @@ WS_URL="${WS_URL/#https:/wss:}"
 umask 077
 # Keep variables the operator added by hand (OLLAMA_MANIFESTS_DIR,
 # LOG_LEVEL=debug, ...): a re-run rewrites the managed keys only.
-MANAGED_KEYS='^(HUB_URL|HOST_ID|AGENT_TOKEN|TICK_MS|FEATURES|LOG_LEVEL|GPU_VENDOR|ROCM_SMI_PATH|GPUVIEWR_NO_PTRACE)='
+MANAGED_KEYS='^(HUB_URL|HOST_ID|AGENT_TOKEN|TICK_MS|FEATURES|LOG_LEVEL|GPU_VENDOR|ROCM_SMI_PATH|GPUVIEWR_NO_PTRACE|AGENT_HUB_UPDATES)='
 EXTRA_ENV=""
 if [[ -f "$ENV_FILE" ]]; then
   EXTRA_ENV="$(grep -Ev "$MANAGED_KEYS" "$ENV_FILE" | grep -E '^[A-Za-z_][A-Za-z0-9_]*=' || true)"
@@ -294,6 +300,7 @@ LOG_LEVEL=${LOG_LEVEL_VALUE}
 EOF
 # Remembered so a later --upgrade doesn't grant what was declined.
 [[ $PTRACE -eq 1 ]] || echo "GPUVIEWR_NO_PTRACE=1" >> "$ENV_FILE"
+[[ $HUB_UPDATES -eq 1 ]] || echo "AGENT_HUB_UPDATES=0" >> "$ENV_FILE"
 # Pin the vendor + smi path we already detected above instead of letting
 # the agent re-probe on its own: 'rocm-smi' often only resolves via the
 # absolute /opt/rocm/bin path (not on $PATH for a systemd service's

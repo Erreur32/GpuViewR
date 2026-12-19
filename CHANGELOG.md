@@ -5,6 +5,17 @@ All notable changes to GpuViewR are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.15.0] - 2026-12-19
+
+### Security
+
+- **Hub crash by an unauthenticated frame**: a malformed WebSocket frame sent to `/agent` before authentication stopped the hub process. Any client able to reach the hub could do it. Updating is recommended.
+- **Deleting a host or rotating its token now cuts the running agent at once.** Until now only disabling it did; the open connection kept working with the old token.
+- **Agent token sent in the `Authorization` header** instead of the URL, where a reverse proxy could log it. Older agents still work; a new agent falls back to the URL only against an older hub.
+- **Limits on `/agent`**: frames capped at 1 MiB (was 100 MiB, also before authentication), at most 50 credential checks at a time, 30 wrong tokens per caller, host and minute.
+- **A machine can refuse agent updates from the hub**: installer flag `--no-hub-update` (`-NoHubUpdate` on Windows) or `AGENT_HUB_UPDATES=0`. The existing auto-update toggle lives on the hub and cannot protect against a compromised hub. Default unchanged; Docker agents now always refuse.
+- Host ids sent by rejected agents are cleaned before reaching the logs and the API.
+
 ## [0.14.4] - 2026-12-11
 
 ### Security

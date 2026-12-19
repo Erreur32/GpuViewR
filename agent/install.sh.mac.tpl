@@ -16,6 +16,8 @@
 #   --token TOKEN      one-shot enrollment token of the form `host_id.secret`
 #   --interval MS      collector tick in ms (default 1000)
 #   --features LIST    CSV of gpu,system,temps,processes (default gpu,system,temps — no processes, see below)
+#   --no-hub-update    refuse the agent updates pushed by the hub (re-run the installer
+#                      to update); kept by later runs
 #   --uninstall        stop the LaunchAgent, remove the plist + sudoers + install dir
 #
 # Requirements: macOS 13+ on Apple Silicon (arm64), Node.js 22+.
@@ -42,6 +44,7 @@ TOKEN=""
 INTERVAL_MS=1000
 FEATURES="gpu,system,temps"
 UNINSTALL=0
+HUB_UPDATES=1
 
 INSTALL_DIR="${HOME}/Library/Application Support/GpuViewR-Agent"
 PLIST_LABEL="com.gpuviewr.agent"
@@ -70,8 +73,9 @@ while [[ $# -gt 0 ]]; do
     --token)      TOKEN="$2"; shift 2 ;;
     --interval)   INTERVAL_MS="$2"; shift 2 ;;
     --features)   FEATURES="$2"; shift 2 ;;
+    --no-hub-update) HUB_UPDATES=0; shift ;;
     --uninstall)  UNINSTALL=1; shift ;;
-    -h|--help)    sed -n '2,29p' "$0" | sed 's/^# //; s/^#//'; exit 0 ;;
+    -h|--help)    sed -n '2,31p' "$0" | sed 's/^# //; s/^#//'; exit 0 ;;
     *)            die "Unknown flag: $1" ;;
   esac
 done
@@ -179,6 +183,8 @@ fi
 # written here mainly as a human-readable record of what was installed)
 # ──────────────────────────────────────────────────────────────────────
 umask 077
+# A machine that refuses hub updates (--no-hub-update) keeps refusing them.
+if grep -qx 'AGENT_HUB_UPDATES=0' "$ENV_PATH" 2>/dev/null; then HUB_UPDATES=0; fi
 cat > "$ENV_PATH" <<EOF
 HUB_URL=${WS_URL%/}/agent
 HOST_ID=${HOST_ID}
@@ -187,6 +193,7 @@ TICK_MS=${INTERVAL_MS}
 FEATURES=${FEATURES}
 GPU_VENDOR=apple
 LOG_LEVEL=info
+AGENT_HUB_UPDATES=${HUB_UPDATES}
 EOF
 chmod 0600 "$ENV_PATH"
 
@@ -217,6 +224,7 @@ cat > "$PLIST_PATH" <<EOF
     <key>TICK_MS</key><string>${INTERVAL_MS}</string>
     <key>FEATURES</key><string>${FEATURES}</string>
     <key>GPU_VENDOR</key><string>apple</string>
+    <key>AGENT_HUB_UPDATES</key><string>${HUB_UPDATES}</string>
   </dict>
   <key>StandardOutPath</key><string>${LOG_PATH}</string>
   <key>StandardErrorPath</key><string>${LOG_PATH}</string>
