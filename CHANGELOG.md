@@ -5,6 +5,21 @@ All notable changes to GpuViewR are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.19.0] - 2026-12-19
+
+### Security
+
+- **The Windows agent no longer runs as SYSTEM.** New installs use LOCAL SERVICE, an account with almost no rights. Only the agent's own task can read its token, and it can't change its launcher or its configuration. Agents already installed change when the installer is run again.
+
+### Changed
+
+- **Windows**: the agent can't read the command line of other users' processes any more, so some model names may be missing from the process list. `-AsSystem` keeps the previous behaviour. Node.js must be installed for all users.
+- **Windows installer**: waits for the agent to reach the hub and says so.
+
+### Added
+
+- The Windows installer is tested on a real Windows machine in CI: install, permissions, staged update, HTTPS with a pin, uninstall.
+
 ## [0.18.1] - 2026-12-19
 
 ### Fixed

@@ -21,6 +21,10 @@
 # Uninstall:
 #   .\install.ps1 -Uninstall
 #
+# The agent runs as LOCAL SERVICE, an account with almost no rights. It cannot
+# read the command line of other users' processes, so some model names may be
+# missing from the process list. -AsSystem runs it as SYSTEM, as before v0.19.
+#
 # Requirements: Windows 10 1709+ / Win11, Node.js 22+.
 #   - NVIDIA: nvidia-smi.exe in PATH (ships with the driver). Full
 #     telemetry (util, VRAM, temp, power, freq, PCIe RX/TX).
@@ -35,6 +39,7 @@ param(
   [int]   $TickMs  = 1000,
   [string]$Features = 'gpu,processes',
   [switch]$NoHubUpdate,
+  [switch]$AsSystem,
   [switch]$Uninstall
 )
 
@@ -163,6 +168,10 @@ if (-not $node -or $node.Major -lt 22) {
   Ok "Node.js v$($node.Version) at $($node.Command.Path)"
 }
 
+if (-not $AsSystem -and $node.Command.Path -like "$env:SystemDrive\Users\*") {
+  Die "Node.js is installed for one user only ($($node.Command.Path)): the agent's account can't run it. Install it for all users (.msi from https://nodejs.org/en/download), or re-run with -AsSystem."
+}
+
 # ----------------------------------------------------------------------
 # GPU backend detection: informational only, the agent's resolveVendor
 # does the real probing at boot.
@@ -191,6 +200,28 @@ if ($smiPath) {
 if (-not (Test-Path $InstallDir)) {
   New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
 }
+
+# Replaces owner and permissions: SYSTEM and Administrators in full, plus
+# $TaskRights for the agent's task. Everything is written as SIDs, because
+# resolving account names fails on some domain, VPN or localized machines.
+# The task has its own SID, so other LOCAL SERVICE programs get nothing.
+$TaskSid = $null
+if (-not $AsSystem) {
+  $TaskSid = [regex]::Match((& schtasks.exe /showsid /tn $TaskName | Out-String), 'S-1-5-87-[\d-]+').Value
+  if (-not $TaskSid) { Die "Can't compute the security identifier of the task. Re-run with -AsSystem to run the agent as SYSTEM." }
+}
+function Protect-Path([string]$Path, [string]$TaskRights) {
+  $isDir = Test-Path $Path -PathType Container
+  $inherit = if ($isDir) { 'OICI' } else { '' }
+  $sddl = "O:BAG:BAD:P(A;$inherit;FA;;;SY)(A;$inherit;FA;;;BA)"
+  if ($TaskSid) { $sddl += "(A;$inherit;$TaskRights;;;$TaskSid)" }
+  $acl = if ($isDir) { New-Object Security.AccessControl.DirectorySecurity } else { New-Object Security.AccessControl.FileSecurity }
+  $acl.SetSecurityDescriptorSddlForm($sddl)
+  try { Set-Acl -Path $Path -AclObject $acl } catch { Die "Can't restrict access to ${Path}: $($_.Exception.Message)" }
+}
+$Modify = '0x1301bf'  # logs and hub-pushed updates
+$Read   = '0x1200a9'
+Protect-Path $InstallDir $Modify
 
 # Normalize hub URL: accept http(s):// or ws(s):// from the user; we
 # need http(s):// for the bundle download and ws(s):// for the WS env.
@@ -224,6 +255,7 @@ if ($Pin) {
     Die "Failed to download agent.mjs: $($_.Exception.Message)"
   }
 }
+Protect-Path $BinPath $Modify
 Ok "Bundle saved to $BinPath"
 
 # A one-time code (gpvc_...) from the hub UI is traded for the agent's own
@@ -273,41 +305,8 @@ $HubUpdates = if ($NoHubUpdate) { '0' } else { '1' }
 `$env:AGENT_HUB_UPDATES = '$HubUpdates'
 "@ | Set-Content -Path $EnvPath -Encoding UTF8
 
-# ACL: only SYSTEM + Administrators can read the env file (it contains
-# the agent token). Defense in depth: ProgramData's default ACL
-# already keeps the file out of non-admin Users, but stripping
-# inheritance makes the intent explicit and protects against weird
-# domain policies inheriting wider ACLs.
-#
-# Identity references are SIDs, not name strings. Resolving
-# 'NT AUTHORITY\SYSTEM' / 'BUILTIN\Administrators' via LSA fails on
-# some Windows installs: observed on VPN'd / domain-joined /
-# localized hosts with "Impossible de traduire certaines ou toutes
-# les references d'identite." SIDs are language-independent and need
-# no name resolution. Hardcoded well-known SIDs:
-#   S-1-5-18      = LocalSystem
-#   S-1-5-32-544  = BuiltinAdministrators
-#
-# Wrapped in try/catch so a future ACL surprise downgrades to a warn
-# instead of aborting the whole install: the bundle and Scheduled
-# Task are more important than the strict ACL.
-try {
-  $acl = Get-Acl $EnvPath
-  $acl.SetAccessRuleProtection($true, $false)  # disable inheritance
-  $acl.Access | ForEach-Object { $acl.RemoveAccessRule($_) | Out-Null }
-  $systemSid = New-Object Security.Principal.SecurityIdentifier('S-1-5-18')
-  $adminSid  = New-Object Security.Principal.SecurityIdentifier('S-1-5-32-544')
-  $acl.AddAccessRule((New-Object Security.AccessControl.FileSystemAccessRule(
-    $systemSid, 'FullControl', 'Allow')))
-  $acl.AddAccessRule((New-Object Security.AccessControl.FileSystemAccessRule(
-    $adminSid,  'FullControl', 'Allow')))
-  Set-Acl -Path $EnvPath -AclObject $acl
-  Ok "Env file ACL: SYSTEM + Administrators only."
-} catch {
-  Say "WARNING: failed to tighten ACL on $EnvPath ($($_.Exception.Message))."
-  Say "         Falling back to the default ProgramData ACL (SYSTEM + Administrators full,"
-  Say "         Users read-only). The agent token is still not world-readable."
-}
+# It contains the agent token.
+Protect-Path $EnvPath $Read
 
 # ----------------------------------------------------------------------
 # Launcher: sources the env file then supervises node in a while-loop.
@@ -331,7 +330,7 @@ $LogPath = Join-Path $InstallDir 'agent.log'
 
 # Rotate agent.log once it crosses 10 MB: shift .1/.2 -> .2/.3 (dropping
 # the oldest .3), move the current file to .1, then let the next write
-# recreate an empty agent.log. Without this the file grows unbounded :
+# recreate an empty agent.log. Without this the file grows unbounded:
 # the agent's own stdout has no rotation of its own on Windows, unlike
 # systemd's journal on Linux which caps itself automatically.
 function Rotate-Log {
@@ -345,7 +344,7 @@ function Rotate-Log {
 }
 
 # Helper: timestamped append to the log file. The scheduled task runs
-# hidden under SYSTEM so there's no console to write to: without this
+# hidden so there's no console to write to: without this
 # log, a crashing node process is completely invisible. Operator can
 # tail it via `Get-Content '$LogPath' -Wait`.
 function Write-Log(`$msg) {
@@ -392,12 +391,11 @@ while (`$true) {
     Start-Sleep -Seconds 5
 }
 "@ | Set-Content -Path $LauncherPs -Encoding UTF8
+Protect-Path $LauncherPs $Read
 
 # ----------------------------------------------------------------------
-# Scheduled Task: run at boot, restart on failure, run as SYSTEM so
-# it survives user logout. NetworkService would be slightly safer but
-# can't always read nvidia-smi without driver-installer ACL tweaks; on
-# a single-user dev machine SYSTEM is the path of least friction.
+# Scheduled Task: run at boot, restart on failure, under a service account
+# so it survives user logout.
 # ----------------------------------------------------------------------
 $action = New-ScheduledTaskAction `
   -Execute 'powershell.exe' `
@@ -414,10 +412,13 @@ $settings = New-ScheduledTaskSettingsSet `
   -RestartInterval (New-TimeSpan -Minutes 1) `
   -ExecutionTimeLimit ([TimeSpan]::Zero)
 
-$principal = New-ScheduledTaskPrincipal `
-  -UserId 'SYSTEM' `
-  -LogonType ServiceAccount `
-  -RunLevel Highest
+$principal = if ($AsSystem) {
+  New-ScheduledTaskPrincipal -UserId 'S-1-5-18' -LogonType ServiceAccount -RunLevel Highest
+} else {
+  # Unrestricted adds the task's own SID ($TaskSid) to its processes.
+  New-ScheduledTaskPrincipal -UserId 'S-1-5-19' -LogonType ServiceAccount -RunLevel Limited `
+    -ProcessTokenSidType Unrestricted
+}
 
 # Stop + wait + unregister so the running launcher.ps1 + its child
 # node.exe actually terminate before we re-create the task. Without
@@ -456,8 +457,14 @@ Register-ScheduledTask `
 Ok "Scheduled task '$TaskName' registered."
 
 # Start it now so the user doesn't have to reboot to validate.
+$welcomed = { if (Test-Path $LogPath) { @(Select-String -Path $LogPath -Pattern 'Hub welcomed').Count } else { 0 } }
+$before = & $welcomed
 Start-ScheduledTask -TaskName $TaskName
-Ok "Task started."
+Ok "Task started, waiting for the hub..."
+$deadline = (Get-Date).AddSeconds(45)
+while ((& $welcomed) -le $before -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 500 }
+if ((& $welcomed) -gt $before) { Ok "Agent connected to the hub." }
+else { Write-Host "! No connection yet. Check the agent log (command below)." -ForegroundColor Yellow }
 
 Say ""
 Say "Hub URL : $WsUrl/agent"

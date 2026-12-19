@@ -1,0 +1,31 @@
+name: Windows installer
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'agent/**'
+      - 'server/routes/agent*.ts'
+      - 'server/services/agent*.ts'
+      - 'server/services/enrollment.ts'
+      - '.github/workflows/windows-installer.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  install:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm ci --prefix agent
+      - run: npm run build --prefix agent
+      # Windows PowerShell 5.1, the one users have
+      - run: ./agent/scripts/test-install.ps1
+        shell: powershell
