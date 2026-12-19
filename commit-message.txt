@@ -1,6 +1,7 @@
-release: v0.19.0 Windows agent without SYSTEM rights
+release: v0.19.1 Windows process list with an NVIDIA card
 
-- windows installer: the agent runs as LOCAL SERVICE, its files are only
-  open to its own task (SID), -AsSystem keeps the previous behaviour
-- windows installer: waits for the agent to reach the hub
-- ci: end-to-end test of the installer on a Windows runner
+- agent: tie processes to the NVIDIA card by vendor and name (DirectX
+  registry key) when nvidia-smi lists no process for the agent's account
+- agent: warn when GPU processes can't be attributed to a card
+- ci: check the adapter ids on the Windows runner
+- deps: semver 7.8.6 and minor updates

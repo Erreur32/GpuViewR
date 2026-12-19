@@ -93,7 +93,8 @@ iex (iwr "$env:GPVR_HUB_URL/install.ps1" -UseBasicParsing).Content
   token** gives the command).
 - LOCAL SERVICE cannot read the command line of other users' processes: some
   model names may be missing from the process list. Node.js must be installed
-  for all users. To run as SYSTEM as before, add `-AsSystem`.
+  for all users. With two identical NVIDIA cards the process list may be
+  empty. To run as SYSTEM as before, add `-AsSystem`.
 
 ## macOS (Apple Silicon)
 
