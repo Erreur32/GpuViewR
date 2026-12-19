@@ -1,7 +1,6 @@
-release: v0.18.0 signed agent updates
+release: v0.18.1 publish the signed hub image, fix the Windows installer
 
-- agent: a bundle pushed by the hub needs the project's Ed25519 release
-  signature and must not be older than the running version
-- release pipeline: the hub image carries the signature; the build fails
-  when the key is missing or unknown to the agent
-- hub: forwards the signature, warns when its bundle is not signed
+- ci: pass the multi-line signing key in one piece (the v0.18.0 hub image
+  was never published)
+- windows installer: ASCII only, PowerShell 5.1 could not parse it
+- windows installer: valid enrollment header with -Pin

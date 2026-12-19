@@ -1,11 +1,14 @@
-# GpuViewR Agent installer — Windows (NVIDIA + AMD/Intel via PDH)
+# GpuViewR Agent installer: Windows (NVIDIA + AMD/Intel via PDH)
+#
+# ASCII only: Windows PowerShell 5.1 reads a downloaded script as ANSI, and
+# some UTF-8 characters then end a string.
 #
 # Hub URL is substituted at the time the hub serves this script,
 # so the version you fetched with iwr already knows where to call
 # home. Re-running the installer is safe: it re-downloads the
 # bundle and re-renders the scheduled task + env file.
 #
-# Usage A (recommended — paste the one-liner from the hub UI):
+# Usage A (recommended: paste the one-liner from the hub UI):
 #   Set-ExecutionPolicy Bypass -Scope Process -Force
 #   $env:GPVR_HUB_URL = '__HUB_URL__'
 #   $env:GPVR_TOKEN   = '<host_id>.<secret>'
@@ -22,7 +25,7 @@
 #   - NVIDIA: nvidia-smi.exe in PATH (ships with the driver). Full
 #     telemetry (util, VRAM, temp, power, freq, PCIe RX/TX).
 #   - AMD / Intel iGPU / Arc: no vendor CLI needed. The agent falls back
-#     to Windows Performance Data Helper (PDH) counters — same source
+#     to Windows Performance Data Helper (PDH) counters: same source
 #     Task Manager uses. Limited telemetry (util + VRAM only).
 
 param(
@@ -47,14 +50,14 @@ function Die($msg)  { Write-Host "x $msg" -ForegroundColor Red; exit 1 }
 function Ok($msg)   { Write-Host "+ $msg" -ForegroundColor Green }
 function Say($msg)  { Write-Host "  $msg" }
 
-# ──────────────────────────────────────────────────────────────────────
+# ----------------------------------------------------------------------
 # Preflight
-# ──────────────────────────────────────────────────────────────────────
+# ----------------------------------------------------------------------
 if (-not $IsWindows -and $PSVersionTable.Platform -and $PSVersionTable.Platform -ne 'Win32NT') {
   Die "This installer runs on Windows only. Use install.sh for Linux."
 }
 
-# Elevation check — Register-ScheduledTask + write to ProgramData both
+# Elevation check: Register-ScheduledTask + write to ProgramData both
 # need admin. Fail fast with a helpful message instead of a cryptic
 # Access Denied halfway through.
 $principal = [Security.Principal.WindowsPrincipal]::new(
@@ -63,14 +66,14 @@ if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administra
   Die "Must run as Administrator. Right-click PowerShell -> Run as administrator, then paste the install command again."
 }
 
-# ──────────────────────────────────────────────────────────────────────
-# Uninstall path — handled BEFORE arg validation so users can clean up
+# ----------------------------------------------------------------------
+# Uninstall path: handled BEFORE arg validation so users can clean up
 # even if they no longer have a valid token.
-# ──────────────────────────────────────────────────────────────────────
+# ----------------------------------------------------------------------
 if ($Uninstall) {
   Say "Uninstalling GpuViewR Agent..."
   # Same Stop-then-kill-leaked-children dance as the re-install
-  # path below — without it the agent.log file under $InstallDir
+  # path below: without it the agent.log file under $InstallDir
   # may be locked by a leaked node.exe and Remove-Item fails.
   try { Stop-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue } catch {}
   try {
@@ -85,11 +88,11 @@ if ($Uninstall) {
   exit 0
 }
 
-# ──────────────────────────────────────────────────────────────────────
+# ----------------------------------------------------------------------
 # Validate args
-# ──────────────────────────────────────────────────────────────────────
+# ----------------------------------------------------------------------
 if (-not $Url)   { Die "Missing -Url (or `$env:GPVR_HUB_URL). Use the URL printed by the hub UI." }
-if (-not $Token) { Die "Missing -Token (or `$env:GPVR_TOKEN). Get it from the hub's 'Add Host' modal — shown once." }
+if (-not $Token) { Die "Missing -Token (or `$env:GPVR_TOKEN). Get it from the hub's 'Add Host' modal: shown once." }
 
 if ($Token -notmatch '\.') {
   Die "Invalid -Token: missing '.'. Expected <host_id>.<secret> from the hub UI. Got: $Token"
@@ -103,8 +106,8 @@ if (-not $HostId -or -not $Secret) {
   Die "Invalid -Token (parsed host_id=<$HostId>, secret=<...$($Secret.Length) chars>)."
 }
 
-# ──────────────────────────────────────────────────────────────────────
-# Node 22+ — auto-install via winget when missing or too old.
+# ----------------------------------------------------------------------
+# Node 22+: auto-install via winget when missing or too old.
 #
 # Mirrors install.sh.tpl's NodeSource auto-install: the user should not
 # have to manually grab Node before re-running the installer. winget is
@@ -112,9 +115,9 @@ if (-not $HostId -or -not $Secret) {
 # back to the "go to nodejs.org" error.
 #
 # After install, the new node.exe path isn't in $env:Path of the current
-# session yet — refresh from the registry so subsequent Get-Command
+# session yet: refresh from the registry so subsequent Get-Command
 # calls (and the `node -v` exec) find it without requiring a logoff.
-# ──────────────────────────────────────────────────────────────────────
+# ----------------------------------------------------------------------
 function Refresh-Path {
   $env:Path = [System.Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' +
               [System.Environment]::GetEnvironmentVariable('Path', 'User')
@@ -132,7 +135,7 @@ function Get-NodeMajor {
 $node = Get-NodeMajor
 if (-not $node -or $node.Major -lt 22) {
   $reason = if (-not $node) { 'not found' } else { "v$($node.Version) is too old (need 22+)" }
-  Say "Node.js $reason — attempting auto-install via winget..."
+  Say "Node.js $reason, attempting auto-install via winget..."
 
   $winget = Get-Command winget -ErrorAction SilentlyContinue
   if (-not $winget) {
@@ -160,14 +163,14 @@ if (-not $node -or $node.Major -lt 22) {
   Ok "Node.js v$($node.Version) at $($node.Command.Path)"
 }
 
-# ──────────────────────────────────────────────────────────────────────
-# GPU backend detection — informational only, the agent's resolveVendor
+# ----------------------------------------------------------------------
+# GPU backend detection: informational only, the agent's resolveVendor
 # does the real probing at boot.
-#   - nvidia-smi.exe found → NVIDIA collector (full telemetry).
-#   - nvidia-smi.exe missing → PDH counter collector (works for AMD,
+#   - nvidia-smi.exe found -> NVIDIA collector (full telemetry).
+#   - nvidia-smi.exe missing -> PDH counter collector (works for AMD,
 #     Intel iGPU/Arc, and even NVIDIA boxes without the driver tools).
-#     Util % + VRAM only — no temp/power/freq/PCIe.
-# ──────────────────────────────────────────────────────────────────────
+#     Util % + VRAM only: no temp/power/freq/PCIe.
+# ----------------------------------------------------------------------
 # Quadro / RTX Enterprise and older "Standard" drivers put nvidia-smi.exe
 # in the NVSMI folder instead of System32 (not on PATH); the agent looks
 # there too, so check the same place here.
@@ -176,15 +179,15 @@ $nvsmi = Join-Path $env:ProgramFiles 'NVIDIA Corporation\NVSMI\nvidia-smi.exe'
 if (-not $smiPath -and (Test-Path $nvsmi)) { $smiPath = $nvsmi }
 if ($smiPath) {
   $gpuName = (& $smiPath --query-gpu=name --format=csv,noheader 2>$null | Select-Object -First 1)
-  Ok "nvidia-smi.exe at $smiPath — $gpuName (full telemetry)"
+  Ok "nvidia-smi.exe at ${smiPath}: $gpuName (full telemetry)"
 } else {
-  Say "No nvidia-smi.exe found (PATH or NVSMI folder) — the agent will use Windows PDH counters."
+  Say "No nvidia-smi.exe found (PATH or NVSMI folder): the agent will use Windows PDH counters."
   Say "Works for AMD / Intel / NVIDIA-without-tools. Reports util % + VRAM (no temp/power/fan)."
 }
 
-# ──────────────────────────────────────────────────────────────────────
+# ----------------------------------------------------------------------
 # Install dir + bundle download
-# ──────────────────────────────────────────────────────────────────────
+# ----------------------------------------------------------------------
 if (-not (Test-Path $InstallDir)) {
   New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
 }
@@ -228,7 +231,13 @@ Ok "Bundle saved to $BinPath"
 if ($Secret.StartsWith('gpvc_')) {
   try {
     if ($Pin) {
-      $Secret = "Authorization: Bearer $HostId.$Secret" | & curl.exe -fsS -k --pinnedpubkey "sha256//$Pin" -X POST -H '@-' "$HttpUrl/api/agent-enroll"
+      # In a file, so it isn't on the command line. Not piped: PowerShell 5.1
+      # would add a CR, which makes the header invalid.
+      $header = [IO.Path]::GetTempFileName()
+      try {
+        [IO.File]::WriteAllText($header, "Authorization: Bearer $HostId.$Secret")
+        $Secret = [string](& curl.exe -fsS -k --pinnedpubkey "sha256//$Pin" -X POST -H "@$header" "$HttpUrl/api/agent-enroll")
+      } finally { Remove-Item $header -Force }
       if ($LASTEXITCODE -ne 0) { throw "curl exit $LASTEXITCODE" }
     } else {
       $Secret = [string](Invoke-RestMethod -Method Post -Uri "$HttpUrl/api/agent-enroll" `
@@ -240,20 +249,20 @@ if ($Secret.StartsWith('gpvc_')) {
   if (-not $Secret.StartsWith('gpvr_')) { Die "Unexpected answer from $HttpUrl/api/agent-enroll." }
 }
 
-# ──────────────────────────────────────────────────────────────────────
-# Env file — sourced by launcher.ps1 before invoking node. We use a
+# ----------------------------------------------------------------------
+# Env file: sourced by launcher.ps1 before invoking node. We use a
 # .ps1 fragment instead of a .env because Scheduled Task actions don't
 # support per-action environment variables on Win10 1809 the same way
 # Linux systemd EnvironmentFile= does. The launcher approach is the
 # portable equivalent.
-# ──────────────────────────────────────────────────────────────────────
+# ----------------------------------------------------------------------
 # A machine that refuses hub updates keeps refusing them after a re-run.
 if ((Test-Path $EnvPath) -and (Select-String -Path $EnvPath -Pattern "AGENT_HUB_UPDATES\s*=\s*'0'" -Quiet)) {
   $NoHubUpdate = $true
 }
 $HubUpdates = if ($NoHubUpdate) { '0' } else { '1' }
 @"
-# Generated by install.ps1 — do not edit. Re-run the installer to update.
+# Generated by install.ps1: do not edit. Re-run the installer to update.
 `$env:HUB_URL     = '$WsUrl/agent'
 `$env:HUB_CERT    = '$HubCert'
 `$env:HOST_ID     = '$HostId'
@@ -265,22 +274,22 @@ $HubUpdates = if ($NoHubUpdate) { '0' } else { '1' }
 "@ | Set-Content -Path $EnvPath -Encoding UTF8
 
 # ACL: only SYSTEM + Administrators can read the env file (it contains
-# the agent token). Defense in depth — ProgramData's default ACL
+# the agent token). Defense in depth: ProgramData's default ACL
 # already keeps the file out of non-admin Users, but stripping
 # inheritance makes the intent explicit and protects against weird
 # domain policies inheriting wider ACLs.
 #
 # Identity references are SIDs, not name strings. Resolving
 # 'NT AUTHORITY\SYSTEM' / 'BUILTIN\Administrators' via LSA fails on
-# some Windows installs — observed on VPN'd / domain-joined /
+# some Windows installs: observed on VPN'd / domain-joined /
 # localized hosts with "Impossible de traduire certaines ou toutes
-# les références d'identité." SIDs are language-independent and need
+# les references d'identite." SIDs are language-independent and need
 # no name resolution. Hardcoded well-known SIDs:
 #   S-1-5-18      = LocalSystem
 #   S-1-5-32-544  = BuiltinAdministrators
 #
 # Wrapped in try/catch so a future ACL surprise downgrades to a warn
-# instead of aborting the whole install — the bundle and Scheduled
+# instead of aborting the whole install: the bundle and Scheduled
 # Task are more important than the strict ACL.
 try {
   $acl = Get-Acl $EnvPath
@@ -300,19 +309,19 @@ try {
   Say "         Users read-only). The agent token is still not world-readable."
 }
 
-# ──────────────────────────────────────────────────────────────────────
-# Launcher — sources the env file then supervises node in a while-loop.
+# ----------------------------------------------------------------------
+# Launcher: sources the env file then supervises node in a while-loop.
 # The loop also handles hub-pushed agent updates: the agent writes the
 # new bundle to agent.mjs.pending and exits; the launcher swaps it in
 # before the next iteration. Without this loop a `process.exit(0)` from
 # the agent (clean exit after update) would NOT trigger a Task Scheduler
-# restart from an AtStartup trigger — the agent would stay dead until
+# restart from an AtStartup trigger: the agent would stay dead until
 # reboot. The loop makes the launcher itself the supervisor.
-# ──────────────────────────────────────────────────────────────────────
+# ----------------------------------------------------------------------
 $LogPath = Join-Path $InstallDir 'agent.log'
 
 @"
-# Generated by install.ps1 — do not edit. Re-run the installer to update.
+# Generated by install.ps1: do not edit. Re-run the installer to update.
 `$ErrorActionPreference = 'Continue'
 `$bin     = '$BinPath'
 `$pending = `"`$bin.pending`"
@@ -322,7 +331,7 @@ $LogPath = Join-Path $InstallDir 'agent.log'
 
 # Rotate agent.log once it crosses 10 MB: shift .1/.2 -> .2/.3 (dropping
 # the oldest .3), move the current file to .1, then let the next write
-# recreate an empty agent.log. Without this the file grows unbounded —
+# recreate an empty agent.log. Without this the file grows unbounded :
 # the agent's own stdout has no rotation of its own on Windows, unlike
 # systemd's journal on Linux which caps itself automatically.
 function Rotate-Log {
@@ -336,7 +345,7 @@ function Rotate-Log {
 }
 
 # Helper: timestamped append to the log file. The scheduled task runs
-# hidden under SYSTEM so there's no console to write to — without this
+# hidden under SYSTEM so there's no console to write to: without this
 # log, a crashing node process is completely invisible. Operator can
 # tail it via `Get-Content '$LogPath' -Wait`.
 function Write-Log(`$msg) {
@@ -365,8 +374,8 @@ while (`$true) {
     # Pipe node's combined stdout+stderr line-by-line so each line can
     # trigger a size-based rotation check first. `2>&1` merges the
     # streams BEFORE PowerShell's NativeCommandError handler sees
-    # stderr — without that merge, every non-empty stderr line on a
-    # non-zero exit triggers a "Au caractère launcher.ps1:NN" wrapper
+    # stderr: without that merge, every non-empty stderr line on a
+    # non-zero exit triggers a "Au caractere launcher.ps1:NN" wrapper
     # error that pollutes the log. With the merge, node's own
     # formatted log lines are the only thing that lands in agent.log.
     & `$node `$bin 2>&1 | ForEach-Object {
@@ -379,17 +388,17 @@ while (`$true) {
     # Short backoff before respawning. Mirrors systemd's RestartSec=5
     # so the agent comes back within seconds of a clean update exit.
     # Longer for crash loops would be nicer but adds state; keep it
-    # simple — operators can watch agent.log to spot crash loops.
+    # simple: operators can watch agent.log to spot crash loops.
     Start-Sleep -Seconds 5
 }
 "@ | Set-Content -Path $LauncherPs -Encoding UTF8
 
-# ──────────────────────────────────────────────────────────────────────
-# Scheduled Task — run at boot, restart on failure, run as SYSTEM so
+# ----------------------------------------------------------------------
+# Scheduled Task: run at boot, restart on failure, run as SYSTEM so
 # it survives user logout. NetworkService would be slightly safer but
 # can't always read nvidia-smi without driver-installer ACL tweaks; on
 # a single-user dev machine SYSTEM is the path of least friction.
-# ──────────────────────────────────────────────────────────────────────
+# ----------------------------------------------------------------------
 $action = New-ScheduledTaskAction `
   -Execute 'powershell.exe' `
   -Argument "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$LauncherPs`""
@@ -442,7 +451,7 @@ Register-ScheduledTask `
   -Trigger $trigger `
   -Settings $settings `
   -Principal $principal `
-  -Description "GpuViewR — pushes GPU metrics to $WsUrl/agent" | Out-Null
+  -Description "GpuViewR: pushes GPU metrics to $WsUrl/agent" | Out-Null
 
 Ok "Scheduled task '$TaskName' registered."
 

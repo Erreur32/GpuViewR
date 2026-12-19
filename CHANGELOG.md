@@ -5,6 +5,14 @@ All notable changes to GpuViewR are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.18.1] - 2026-12-19
+
+### Fixed
+
+- **Release: the v0.18.0 hub image was never published.** The signing key reached the build cut into lines, the signature failed and the build stopped. v0.18.1 is the first hub that signs its agent updates.
+- **Windows installer**: the command shown in the UI failed on Windows PowerShell 5.1 with syntax errors, because the downloaded script contained non-ASCII characters.
+- **Windows installer with `-Pin`**: the hub refused the enrollment code.
+
 ## [0.18.0] - 2026-12-19
 
 ### Security
