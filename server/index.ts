@@ -40,6 +40,7 @@ import metricsRoutes from './routes/metrics.js';
 import infoRoutes from './routes/info.js';
 import processesRoutes from './routes/processes.js';
 import hostsRoutes from './routes/hosts.js';
+import agentEnrollRoutes from './routes/agentEnroll.js';
 import llmRoutes from './routes/llm.js';
 import thresholdsRoutes from './routes/thresholds.js';
 import agentDistributionRoutes from './routes/agentDistribution.js';
@@ -157,6 +158,7 @@ async function bootstrap(): Promise<void> {
   app.use('/api/info', infoRoutes);
   app.use('/api/processes', processesRoutes);
   app.use('/api/hosts', hostsRoutes);
+  app.use('/api/agent-enroll', agentEnrollRoutes);
   app.use('/api/llm', llmRoutes);
   app.use('/api/thresholds', thresholdsRoutes);
   app.use('/api/access', accessRoutes);

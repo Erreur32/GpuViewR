@@ -184,16 +184,9 @@ function HostRow({
   const secondaryRaw = host.hostname ?? `${host.id.slice(0, 13)}…`;
   const secondary = secondaryRaw === host.label ? null : secondaryRaw;
 
-  // Reinstall command for the "key" tooltip, matching the host's own
-  // install_mode (Windows/binary/Docker) so an admin whose agent is
-  // unreachable via auto-update can retype it on the box by hand.
-  // The token is a placeholder — the hub only ever stores a bcrypt hash
-  // and can't recover the original plaintext (see routes/hosts.ts) — the
-  // admin fills in the token they saved at enrollment. No token on hand?
-  // Rotate below issues a fresh one.
-  const hubHttp = `${globalThis.location.protocol}//${globalThis.location.host}`;
-  const reinstallCmd = buildInstallCommands(hubHttp, t('hosts.rotate_tooltip_token_placeholder'))[defaultModeFor(host.install_mode)];
-  const rotateTooltip = `${t('hosts.rotate_token')}\n\n${t('hosts.rotate_tooltip_hint')}\n${reinstallCmd}`;
+  const rotateTooltip = `${t('hosts.rotate_token')}
+
+${t('hosts.rotate_intro')}`;
 
   return (
     <tr className="border-t" style={{ borderColor: 'var(--gv-border)' }}>
@@ -932,8 +925,8 @@ function RotateTokenModal({ host, onClose }: Readonly<{ host: HostRecord; onClos
             sensitive
           />
 
-          {/* Plain token for advanced users who want to wire it
-              themselves into custom installers / Ansible / etc. */}
+          {/* Bare code for custom installers / Ansible, to trade at
+              POST /api/agent-enroll. */}
           <details className="text-xs">
             <summary className="cursor-pointer" style={{ color: 'var(--gv-text-muted)' }}>
               {t('hosts.rotate_show_raw_token')}

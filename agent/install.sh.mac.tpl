@@ -13,7 +13,7 @@
 #
 # Flags:
 #   --url URL          hub URL (http(s):// — script flips to ws(s):// for the agent)
-#   --token TOKEN      one-shot enrollment token of the form `host_id.secret`
+#   --token TOKEN      `host_id.code` from the hub UI (one-time code, 15 minutes)
 #   --interval MS      collector tick in ms (default 1000)
 #   --features LIST    CSV of gpu,system,temps,processes (default gpu,system,temps — no processes, see below)
 #   --no-hub-update    refuse the agent updates pushed by the hub (re-run the installer
@@ -145,6 +145,16 @@ WS_URL="${WS_URL/#https:/wss:}"
 say "Downloading agent bundle from ${HTTP_URL%/}/agent.mjs..."
 curl -fsSL --retry 3 -o "$BIN_PATH" "${HTTP_URL%/}/agent.mjs"
 chmod 0644 "$BIN_PATH"
+
+# A one-time code (gpvc_...) from the hub UI is traded for the agent's own
+# token. Done late, so a failed preflight doesn't use the code up. Passed on
+# stdin: command lines are visible to every user of the machine.
+if [[ "$SECRET" == gpvc_* ]]; then
+  SECRET="$(printf 'Authorization: Bearer %s.%s\n' "$HOST_ID" "$SECRET" \
+    | curl -fsS -X POST -H @- "${HTTP_URL%/}/api/agent-enroll")" \
+    || die "The hub refused the enrollment code: it works once and for 15 minutes. Get a new one in Settings > Hosts > Rotate token."
+  [[ "$SECRET" == gpvr_* ]] || die "Unexpected answer from ${HTTP_URL%/}/api/agent-enroll."
+fi
 
 # ──────────────────────────────────────────────────────────────────────
 # sudoers — narrowly scoped NOPASSWD rule for powermetrics only. The

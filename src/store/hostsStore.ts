@@ -98,9 +98,10 @@ interface HostsState {
   setSelectedHost: (host_id: string) => void;
   applyStatusEvent: (host_id: string, status: HostStatus, last_seen: number | null) => void;
 
-  /** Admin enroll → returns the one-shot token. */
-  enroll: (label: string) => Promise<{ host: HostRecord; token: string }>;
+  /** Admin enroll → returns the one-time code, `<host_id>.<code>`. */
+  enroll: (label: string) => Promise<{ host: HostRecord; code: string }>;
   rename: (id: string, label: string) => Promise<void>;
+  /** Cuts the agent off, returns a one-time code to enroll it again. */
   rotateToken: (id: string) => Promise<string>;
   remove: (id: string) => Promise<void>;
   setAutoUpdate: (id: string, enabled: boolean) => Promise<void>;
@@ -168,7 +169,7 @@ export const useHostsStore = create<HostsState>((set, get) => ({
     })),
 
   enroll: async (label) => {
-    const r = await api<{ host: HostRecord; token: string }>('/hosts', {
+    const r = await api<{ host: HostRecord; code: string }>('/hosts', {
       method: 'POST',
       body: JSON.stringify({ label }),
     });
@@ -209,8 +210,8 @@ export const useHostsStore = create<HostsState>((set, get) => ({
   },
 
   rotateToken: async (id) => {
-    const r = await api<{ token: string }>(`/hosts/${id}/rotate-token`, { method: 'POST' });
-    return r.token;
+    const r = await api<{ code: string }>(`/hosts/${id}/rotate-token`, { method: 'POST' });
+    return r.code;
   },
 
   forceUpdate: async (id) => {

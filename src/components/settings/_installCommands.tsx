@@ -6,11 +6,8 @@
 // silences SonarCloud's duplicated-lines threshold on these
 // settings files).
 //
-// The token shape that lands here is always the `host_id.secret`
-// composite — the backend has emitted it that way since v0.6.4 for
-// both the enrollment and rotate-token responses. The install.sh /
-// install-agent.sh / install.ps1 scripts all parse the composite
-// back into HOST_ID + AGENT_TOKEN on the receiving side.
+// What lands here is `<host_id>.<one-time code>`: the install scripts
+// trade the code for the agent's token (POST /api/agent-enroll).
 
 import { Terminal, Container, Monitor } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
@@ -25,8 +22,7 @@ export interface InstallCommandSet {
   macos: string;
 }
 
-/** Generate the four install one-liners for a `host_id.secret`
- *  composite token + a hub HTTP base URL (e.g.
+/** Generate the four install one-liners for a `<host_id>.<code>` + a hub HTTP base URL (e.g.
  *  `http://192.168.32.210:7510`). Multi-line PowerShell snippet for
  *  Windows since `iex` can't forward args; the others are POSIX
  *  shell one-liners with backslash continuations for readability. */

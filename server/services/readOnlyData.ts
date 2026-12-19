@@ -1,4 +1,4 @@
-import { HostsRepo, LOCAL_HOST_ID, type HostRecord } from '../database/models/Host.js';
+import { HostsRepo, LOCAL_HOST_ID, type HostRecord, stripSecrets } from '../database/models/Host.js';
 import { GpuDeviceRepository, GpuMetricRepository } from '../database/models/GpuMetric.js';
 import { metricsBus } from './_metricsBus.js';
 import { agentProcessStore } from './agentProcessStore.js';
@@ -28,7 +28,7 @@ function parseJson(raw: string | null): unknown {
 /** API shape of a host: `capabilities` stays the stored JSON string (older
  *  clients parse it), `capabilities_object` is the same data as an object. */
 function publicHost(h: HostRecord) {
-  const { token_hash: _omit, ips, ...rest } = h;
+  const { ips, ...rest } = stripSecrets(h);
   const caps = parseJson(h.capabilities);
   const ipList = parseJson(ips);
   return {

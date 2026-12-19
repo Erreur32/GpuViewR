@@ -17,14 +17,25 @@ Agent internals and every environment variable are in
 ## Enroll a host
 
 1. On the hub: **Settings → Hosts → + Add host**. Type a label, hit
-   Generate. The modal shows the install command with the token
-   (`<host_id>.<secret>`) **once**, with a tab per platform.
-2. Run that command on the remote machine.
+   Generate. The modal shows the install command, with a tab per platform.
+2. Run that command on the remote machine within 15 minutes.
 
 The hub serves the install scripts itself. `--url` accepts `http://`,
-`https://`, `ws://` and `wss://`: the scripts convert as needed. If you only
-have a bare token (e.g. after a rotation), prefix it with `<host_id>.` from
-the hub UI.
+`https://`, `ws://` and `wss://`: the scripts convert as needed.
+
+The command carries a **one-time code** (`<host_id>.gpvc_...`), not the
+agent's token: the installer trades it for the token, which is never
+displayed. Code expired or already used, or agent to reinstall: **Rotate
+token** on the host's row gives a new command (it cuts the current agent
+off). Tokens of agents installed before v0.16 keep working.
+
+To write the config yourself (Docker Compose by hand, Ansible), trade the
+code with one request, it answers with the value of `AGENT_TOKEN`:
+
+```bash
+curl -fsS -X POST -H 'Authorization: Bearer <host_id>.<code>' \
+  http://<your-hub>:7510/api/agent-enroll
+```
 
 ## Linux (systemd)
 
@@ -33,7 +44,7 @@ The recommended install: no Docker needed on the remote machine.
 ```bash
 curl -fsSL http://<your-hub>:7510/install.sh | sudo bash -s -- \
   --url http://<your-hub>:7510 \
-  --token <host_id>.<secret>
+  --token <host_id>.<code>
 ```
 
 Works on Debian / Ubuntu / RHEL / Rocky / Alma / Fedora, x86_64 and arm64.
@@ -62,7 +73,7 @@ Windows 10 1709+ / 11, Node 22+. In an **elevated** PowerShell:
 ```powershell
 Set-ExecutionPolicy Bypass -Scope Process -Force
 $env:GPVR_HUB_URL = 'http://<your-hub>:7510'
-$env:GPVR_TOKEN   = '<host_id>.<secret>'
+$env:GPVR_TOKEN   = '<host_id>.<code>'
 iex (iwr "$env:GPVR_HUB_URL/install.ps1" -UseBasicParsing).Content
 ```
 
@@ -81,7 +92,7 @@ iex (iwr "$env:GPVR_HUB_URL/install.ps1" -UseBasicParsing).Content
 ```bash
 curl -fsSL http://<your-hub>:7510/install.mac.sh | bash -s -- \
   --url http://<your-hub>:7510 \
-  --token <host_id>.<secret>
+  --token <host_id>.<code>
 ```
 
 Requires Node 22+ (`brew install node@22`). The installer adds a sudoers
