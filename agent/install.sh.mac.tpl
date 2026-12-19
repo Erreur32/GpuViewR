@@ -147,11 +147,15 @@ HTTP_URL="${HTTP_URL/#wss:/https:}"
 # certificate authority: -k only skips the CA check, the pin still applies.
 CURL=(curl -fsSL)
 PIN_HINT=""
+HUB_CERT=""
 if [[ -n "$PIN" ]]; then
   [[ "$PIN" =~ ^[A-Za-z0-9+/]{43}=$ ]] || die "Invalid --pin: copy the whole command from the hub UI."
   [[ "$HTTP_URL" == https://* ]] || die "--pin needs an https:// hub URL."
   CURL+=(-k --pinnedpubkey "sha256//${PIN}")
   PIN_HINT="-k --pinnedpubkey 'sha256//${PIN}' "
+  # Checked against the pin by curl; from now on the agent trusts only this.
+  HUB_CERT="$("${CURL[@]}" "${HTTP_URL%/}/agent-cert")" || die "Can't read the hub's certificate (curl error 90 = wrong key)."
+  [[ "$HUB_CERT" =~ ^[A-Za-z0-9+/]+=*$ ]] || die "Unexpected answer from ${HTTP_URL%/}/agent-cert."
 fi
 WS_URL="${HUB_URL/#http:/ws:}"
 WS_URL="${WS_URL/#https:/wss:}"
@@ -218,7 +222,7 @@ FEATURES=${FEATURES}
 GPU_VENDOR=apple
 LOG_LEVEL=info
 AGENT_HUB_UPDATES=${HUB_UPDATES}
-HUB_PIN=${PIN}
+HUB_CERT=${HUB_CERT}
 EOF
 chmod 0600 "$ENV_PATH"
 
@@ -244,7 +248,7 @@ cat > "$PLIST_PATH" <<EOF
   <key>EnvironmentVariables</key>
   <dict>
     <key>HUB_URL</key><string>${WS_URL%/}/agent</string>
-    <key>HUB_PIN</key><string>${PIN}</string>
+    <key>HUB_CERT</key><string>${HUB_CERT}</string>
     <key>HOST_ID</key><string>${HOST_ID}</string>
     <key>AGENT_TOKEN</key><string>${SECRET}</string>
     <key>TICK_MS</key><string>${INTERVAL_MS}</string>

@@ -276,11 +276,15 @@ HTTP_URL="${HTTP_URL/#wss:/https:}"
 # certificate authority: -k only skips the CA check, the pin still applies.
 CURL=(curl -fsSL)
 PIN_HINT=""
+HUB_CERT=""
 if [[ -n "$PIN" ]]; then
   [[ "$PIN" =~ ^[A-Za-z0-9+/]{43}=$ ]] || die "Invalid --pin: copy the whole command from the hub UI."
   [[ "$HTTP_URL" == https://* ]] || die "--pin needs an https:// hub URL."
   CURL+=(-k --pinnedpubkey "sha256//${PIN}")
   PIN_HINT="-k --pinnedpubkey 'sha256//${PIN}' "
+  # Checked against the pin by curl; from now on the agent trusts only this.
+  HUB_CERT="$("${CURL[@]}" "${HTTP_URL%/}/agent-cert")" || die "Can't read the hub's certificate (curl error 90 = wrong key)."
+  [[ "$HUB_CERT" =~ ^[A-Za-z0-9+/]+=*$ ]] || die "Unexpected answer from ${HTTP_URL%/}/agent-cert."
 fi
 
 # Download bundle from the hub (the hub serves /agent.mjs)
@@ -310,7 +314,7 @@ WS_URL="${WS_URL/#https:/wss:}"
 umask 077
 # Keep variables the operator added by hand (OLLAMA_MANIFESTS_DIR,
 # LOG_LEVEL=debug, ...): a re-run rewrites the managed keys only.
-MANAGED_KEYS='^(HUB_URL|HUB_PIN|HOST_ID|AGENT_TOKEN|TICK_MS|FEATURES|LOG_LEVEL|GPU_VENDOR|ROCM_SMI_PATH|GPUVIEWR_NO_PTRACE|AGENT_HUB_UPDATES)='
+MANAGED_KEYS='^(HUB_URL|HUB_PIN|HUB_CERT|HOST_ID|AGENT_TOKEN|TICK_MS|FEATURES|LOG_LEVEL|GPU_VENDOR|ROCM_SMI_PATH|GPUVIEWR_NO_PTRACE|AGENT_HUB_UPDATES)='
 EXTRA_ENV=""
 if [[ -f "$ENV_FILE" ]]; then
   EXTRA_ENV="$(grep -Ev "$MANAGED_KEYS" "$ENV_FILE" | grep -E '^[A-Za-z_][A-Za-z0-9_]*=' || true)"
@@ -323,7 +327,8 @@ TICK_MS=${INTERVAL_MS}
 FEATURES=${FEATURES}
 LOG_LEVEL=${LOG_LEVEL_VALUE}
 EOF
-[[ -z "$PIN" ]] || echo "HUB_PIN=${PIN}" >> "$ENV_FILE"
+# HUB_CERT is for the agent, HUB_PIN for a later --upgrade.
+[[ -z "$PIN" ]] || printf 'HUB_PIN=%s\nHUB_CERT=%s\n' "$PIN" "$HUB_CERT" >> "$ENV_FILE"
 # Remembered so a later --upgrade doesn't grant what was declined.
 [[ $PTRACE -eq 1 ]] || echo "GPUVIEWR_NO_PTRACE=1" >> "$ENV_FILE"
 [[ $HUB_UPDATES -eq 1 ]] || echo "AGENT_HUB_UPDATES=0" >> "$ENV_FILE"

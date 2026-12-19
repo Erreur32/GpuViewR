@@ -2,6 +2,6 @@ release: v0.17.0 pinned HTTPS between agents and the hub
 
 - hub: optional HTTPS port for agents (AGENT_TLS_PORT) with its own
   certificate, limited to install scripts, enrollment and /agent
-- agent and installers: --pin / HUB_PIN, the hub is trusted by its key only
+- agent and installers: --pin / HUB_CERT, only that hub is trusted
 - ui: install, upgrade and uninstall commands use that port when it is open
 - agent: parseHubTargets honours the environment it is given

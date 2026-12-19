@@ -3,6 +3,8 @@
 // tourne, soit il tourne pas"). Optional vars get sensible defaults.
 
 import { existsSync } from "node:fs";
+import type { ConnectionOptions } from "node:tls";
+import { hubCertTlsOptions } from "./hubCert.js";
 
 export interface AgentFeatures {
   gpu: boolean;
@@ -27,9 +29,9 @@ export interface HubTarget {
   url: string;
   hostId: string;
   token: string;
-  /** Base64 SHA-256 of the hub's public key: the only key trusted. Null =
-   *  the usual certificate authorities. */
-  pin: string | null;
+  /** TLS options trusting the hub's own certificate (HUB_CERT) and nothing
+   *  else. Null = the usual certificate authorities. */
+  tls: ConnectionOptions | null;
 }
 
 export interface AgentConfig {
@@ -190,15 +192,16 @@ function validateHubUrl(url: string): void {
   }
 }
 
-function parsePin(raw: string | undefined, url: string): string | null {
-  const pin = raw?.trim();
-  if (!pin) return null;
-  // Never fall back to an unchecked connection because of a typo.
-  if (!/^[A-Za-z0-9+/]{43}=$/.test(pin) || !url.startsWith("wss:")) {
-    process.stderr.write("[FATAL] HUB_PIN must be a base64 SHA-256 (44 characters) and needs a wss:// hub URL.\n");
+function parseHubCert(raw: string | undefined, url: string): ConnectionOptions | null {
+  const cert = raw?.trim();
+  if (!cert) return null;
+  try {
+    if (!url.startsWith("wss:")) throw new Error("it needs a wss:// hub URL");
+    return hubCertTlsOptions(cert);
+  } catch (err) {
+    process.stderr.write(`[FATAL] Invalid HUB_CERT: ${(err as Error).message}\n`);
     process.exit(1);
   }
-  return pin;
 }
 
 /** Parse hub targets from env. Two shapes:
@@ -206,7 +209,7 @@ function parsePin(raw: string | undefined, url: string): string | null {
  *  - Multi-hub (v0.5+): HUB_URLS, HOST_IDS, AGENT_TOKENS as
  *    comma-separated lists, parallel arrays, same length.
  *  - Single-hub (backward-compat): HUB_URL + HOST_ID + AGENT_TOKEN.
- *  HUB_PINS (same order, empty entry = not pinned) / HUB_PIN are optional.
+ *  HUB_CERTS (same order, entries may be empty) / HUB_CERT are optional.
  *
  *  At least one of the two MUST be configured or the agent exits.
  *  Mixed config (both shapes present) is rejected to avoid ambiguity.
@@ -247,13 +250,13 @@ export function parseHubTargets(
       );
       process.exit(1);
     }
-    const pins = env.HUB_PINS?.trim() ? env.HUB_PINS.split(",") : [];
-    if (pins.length > 0 && pins.length !== urls.length) {
-      process.stderr.write(`[FATAL] HUB_PINS must have one entry per hub, empty if not pinned (got ${pins.length}/${urls.length}).\n`);
+    const certs = env.HUB_CERTS?.trim() ? env.HUB_CERTS.split(",") : [];
+    if (certs.length > 0 && certs.length !== urls.length) {
+      process.stderr.write(`[FATAL] HUB_CERTS must have one entry per hub, possibly empty (got ${certs.length}/${urls.length}).\n`);
       process.exit(1);
     }
     for (const url of urls) validateHubUrl(url);
-    return urls.map((url, i) => ({ url, hostId: ids[i], token: tokens[i], pin: parsePin(pins[i], url) }));
+    return urls.map((url, i) => ({ url, hostId: ids[i], token: tokens[i], tls: parseHubCert(certs[i], url) }));
   }
 
   // Single-hub fallback.
@@ -264,7 +267,7 @@ export function parseHubTargets(
       url,
       hostId: requiredEnv("HOST_ID", env),
       token: requiredEnv("AGENT_TOKEN", env),
-      pin: parsePin(env.HUB_PIN, url),
+      tls: parseHubCert(env.HUB_CERT, url),
     },
   ];
 }

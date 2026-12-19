@@ -1,6 +1,7 @@
 // HTTPS for agents that reach the hub by IP, without a domain or a
 // certificate authority. The hub makes its own certificate once; an agent
-// trusts that key only, by the pin carried in its install command. Nobody on
+// trusts that certificate only, fetched by its installer and checked against
+// the pin carried in the install command. Nobody on
 // the way can then read the traffic, pose as the hub or alter the installer.
 // This port serves what agents and installers need and nothing else.
 
@@ -85,7 +86,7 @@ let info: AgentTlsInfo | null = null;
 export const agentTlsInfo = (): AgentTlsInfo | null => info;
 
 /** Made on the first start and kept: a new key would cut every pinned agent. */
-export function loadCertificate(dataDir: string): { key: string; cert: string; pin: string } {
+export function loadCertificate(dataDir: string): { key: string; cert: string; der: string; pin: string } {
   const dir = path.join(dataDir, 'agent-tls');
   const keyFile = path.join(dir, 'key.pem');
   const certFile = path.join(dir, 'cert.pem');
@@ -96,8 +97,14 @@ export function loadCertificate(dataDir: string): { key: string; cert: string; p
     fs.writeFileSync(keyFile, made.key, { mode: 0o600 });
   }
   const cert = fs.readFileSync(certFile, 'utf8');
-  const spki = new X509Certificate(cert).publicKey.export({ type: 'spki', format: 'der' });
-  return { key: fs.readFileSync(keyFile, 'utf8'), cert, pin: createHash('sha256').update(spki).digest('base64') };
+  const x509 = new X509Certificate(cert);
+  const spki = x509.publicKey.export({ type: 'spki', format: 'der' });
+  return {
+    key: fs.readFileSync(keyFile, 'utf8'),
+    cert,
+    der: x509.raw.toString('base64'),
+    pin: createHash('sha256').update(spki).digest('base64'),
+  };
 }
 
 interface AgentTlsOptions {
@@ -117,10 +124,12 @@ function dropForwarded(req: IncomingMessage): void {
 }
 
 export function startAgentTls(o: AgentTlsOptions): https.Server {
-  const { key, cert, pin } = loadCertificate(o.dataDir);
+  const { key, cert, der, pin } = loadCertificate(o.dataDir);
   const server = https.createServer({ key, cert, minVersion: 'TLSv1.2' }, (req, res) => {
     dropForwarded(req);
-    if (HTTP_PATHS.test(req.url ?? '')) o.onRequest(req, res);
+    // Read by the installers over a pinned connection, becomes HUB_CERT.
+    if (req.url === '/agent-cert') res.setHeader('Content-Type', 'text/plain').end(der);
+    else if (HTTP_PATHS.test(req.url ?? '')) o.onRequest(req, res);
     else res.writeHead(404).end();
   });
   server.on('upgrade', (req: IncomingMessage, socket: Duplex, head: Buffer) => {

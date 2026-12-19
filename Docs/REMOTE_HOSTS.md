@@ -175,14 +175,16 @@ the `hub` service of your `docker-compose.yaml`, then `docker compose up -d`:
 
 The hub makes a key and a certificate once, in `data/agent-tls/`. From then
 on, the commands shown by the UI (opened over `http://`) use this port and
-carry `--pin`, the SHA-256 of the hub's public key: the agent trusts that key
-only.
+carry `--pin`, the SHA-256 of the hub's public key. The installer reads the
+hub's certificate over a connection checked with it, and the agent then trusts
+that certificate only.
 
 - **Moving an agent already installed (Linux)**: run the same command as an
   upgrade, it keeps the host's identity:
   `... | sudo bash -s -- --upgrade --url https://<your-hub>:7511 --pin '<pin>'`.
-  On Docker, set `HUB_URL=wss://<your-hub>:7511/agent` and `HUB_PIN` in `.env`
-  (with a compose file from v0.17). On Windows and macOS, use **Rotate token**.
+  On Docker, set `HUB_URL=wss://<your-hub>:7511/agent` and `HUB_CERT` in `.env`
+  (with a compose file from v0.17). Its value is the answer of
+  `curl -fsSk --pinnedpubkey 'sha256//<pin>' https://<your-hub>:7511/agent-cert`. On Windows and macOS, use **Rotate token**.
 - **Back up `data/agent-tls/`**: a new key cuts every pinned agent off until it
   is enrolled again.
 - Windows needs `curl.exe` (Windows 10 1803 or later). Pinning has not been
