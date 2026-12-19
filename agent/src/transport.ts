@@ -564,7 +564,7 @@ export function createTransport(config: AgentConfig): Transport {
       `Connecting to ${url.replace(/token=[^&]+/, "token=***")}`,
     );
     const ws = new WebSocket(url, {
-      ...(config.tlsInsecure ? { rejectUnauthorized: false } : {}),
+      ...(conn.target.tls ?? (config.tlsInsecure ? { rejectUnauthorized: false } : {})),
       ...(conn.queryAuth
         ? {}
         : {

@@ -95,6 +95,8 @@ services:
     environment:
       # Required — get these from the hub UI at enrollment time.
       HUB_URL: ${HUB_URL} # e.g. wss://gpu.example.com/agent
+      # Certificate of the hub, when HUB_URL is its own HTTPS port.
+      HUB_CERT: ${HUB_CERT:-}
       HOST_ID: ${HOST_ID} # UUID printed once by the hub
       AGENT_TOKEN: ${AGENT_TOKEN} # opaque secret, also one-shot
 

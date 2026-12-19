@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { randomUUID } from 'node:crypto';
 import { requireAuth, requireAdmin } from '../middleware/auth.js';
 import { HostsRepo, LOCAL_HOST_ID, stripSecrets, type HostRecord, type HostStatus } from '../database/models/Host.js';
+import { agentTlsInfo } from '../services/agentTls.js';
 import { issueCode } from '../services/enrollment.js';
 import { forceAgentUpdate, disconnectAgent } from '../services/agentIngestWS.js';
 import { metricsBus } from '../services/_metricsBus.js';
@@ -39,7 +40,7 @@ router.get('/', (_req, res) => {
   // `now` lets the UI measure the hub-vs-browser clock offset and shift
   // every hub-stamped last_seen into the browser's own clock before
   // comparing with Date.now(). See clockOffsetS in src/store/hostsStore.ts.
-  res.json({ hosts: HostsRepo.list().map(stripSecrets), now: Math.floor(Date.now() / 1000) });
+  res.json({ hosts: HostsRepo.list().map(stripSecrets), now: Math.floor(Date.now() / 1000), agent_tls: agentTlsInfo() });
 });
 
 // Must be registered before `/:id` — otherwise Express would swallow
