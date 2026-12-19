@@ -16,6 +16,8 @@
 // come from the PDH collector the uuid is derived from that key; when
 // they come from nvidia-smi (real GPU-xxxx uuids), the adapter → uuid
 // mapping is learnt by matching pids against `nvidia-smi -q -d PIDS`.
+// Under LOCAL SERVICE that list can be empty: the cards left are matched
+// by vendor and name, read from the DirectX registry key (no rights needed).
 
 import { execFile } from 'node:child_process';
 import { win32 } from 'node:path';
@@ -58,6 +60,7 @@ const SYSTEM_PID = 4;
 // Retry window for the adapter → NVIDIA uuid mapping when an adapter
 // stays unmapped (iGPU, Basic Render Driver: those never map).
 const NVIDIA_MAP_TTL_MS = 60_000;
+const NVIDIA_PCI_VENDOR = 0x10de;
 
 const PS_SCRIPT_TEMPLATE = String.raw`
 $ErrorActionPreference = 'Stop'
@@ -66,6 +69,23 @@ $ErrorActionPreference = 'Stop'
 # pid -> command line. Win32_Process is the slow part of the loop, so
 # each pid is looked up once and dropped when it leaves the GPU.
 $cmdCache = @{}
+
+# Display adapters known to DirectX, re-read when a new one shows up in the
+# counters (a driver restart changes the LUID).
+$adapters = @()
+$seenKeys = @{}
+function Read-Adapters {
+  foreach ($k in @(Get-ChildItem 'HKLM:\SOFTWARE\Microsoft\DirectX' -ErrorAction SilentlyContinue)) {
+    $a = Get-ItemProperty $k.PSPath -ErrorAction SilentlyContinue
+    if ($null -eq $a.AdapterLuid) { continue }
+    $hex = ([int64]$a.AdapterLuid).ToString('X16')
+    [ordered]@{
+      luid   = 'luid_0x' + $hex.Substring(0, 8) + '_0x' + $hex.Substring(8)
+      vendor = [int64]$a.VendorId
+      name   = [string]$a.Description
+    }
+  }
+}
 
 function Emit-Snapshot {
   $engines = $null
@@ -155,7 +175,13 @@ function Emit-Snapshot {
     })
   }
 
-  $payload = @{ procs = $list } | ConvertTo-Json -Compress -Depth 4
+  $newKeys = @($rows.Values | ForEach-Object { $_.Key } | Where-Object { -not $seenKeys.ContainsKey($_) })
+  if ($newKeys.Count -gt 0) {
+    foreach ($k in $newKeys) { $seenKeys[$k] = $true }
+    $script:adapters = @(Read-Adapters)
+  }
+
+  $payload = @{ procs = $list; adapters = $adapters } | ConvertTo-Json -Compress -Depth 4
   Write-Output $payload
 }
 
@@ -182,8 +208,17 @@ export interface PdhProcRow {
   cmd: string | null;
 }
 
+/** A display adapter from the DirectX registry key. `luid` is the start of
+ *  the rows' `key`. */
+export interface PdhAdapter {
+  luid: string;
+  vendor: number;
+  name: string;
+}
+
 interface PdhProcPayload {
   procs: PdhProcRow[];
+  adapters: PdhAdapter[];
   err?: string;
 }
 
@@ -196,12 +231,16 @@ export function parsePdhProcLine(line: string): PdhProcPayload | null {
     return null;
   }
   if (!raw || typeof raw !== 'object') return null;
-  const obj = raw as { procs?: unknown; err?: unknown };
+  const obj = raw as { procs?: unknown; adapters?: unknown; err?: unknown };
   const procs = Array.isArray(obj.procs)
     ? obj.procs.filter((p): p is PdhProcRow =>
         !!p && typeof p === 'object' && Number.isFinite((p as PdhProcRow).pid) && typeof (p as PdhProcRow).key === 'string')
     : [];
-  return { procs, ...(typeof obj.err === 'string' ? { err: obj.err } : {}) };
+  const adapters = Array.isArray(obj.adapters)
+    ? obj.adapters.filter((a): a is PdhAdapter =>
+        !!a && typeof a === 'object' && typeof (a as PdhAdapter).luid === 'string' && typeof (a as PdhAdapter).name === 'string')
+    : [];
+  return { procs, adapters, ...(typeof obj.err === 'string' ? { err: obj.err } : {}) };
 }
 
 /** Executable basename for the name column, like nvidia-smi rows. */
@@ -259,14 +298,43 @@ export function matchAdaptersToUuids(
   return result;
 }
 
+const cardName = (name: string): string => name.trim().toLowerCase().replace(/^nvidia /, '');
+
+/**
+ * Same mapping without pids: the only NVIDIA adapter left is the only card
+ * left, else a name carried by one adapter and one card. Two identical cards
+ * stay unmapped rather than risk swapping them.
+ */
+export function matchAdaptersByName(
+  keys: Iterable<string>,
+  adapters: ReadonlyArray<PdhAdapter>,
+  nameByUuid: ReadonlyMap<string, string>,
+): Map<string, string> {
+  const nvidia = adapters.filter((a) => a.vendor === NVIDIA_PCI_VENDOR);
+  const left: Array<{ key: string; name: string }> = [];
+  for (const key of new Set(keys)) {
+    const adapter = nvidia.find((a) => key.toLowerCase().startsWith(`${a.luid.toLowerCase()}_`));
+    if (adapter) left.push({ key, name: cardName(adapter.name) });
+  }
+  const cards = [...nameByUuid].map(([uuid, name]) => ({ uuid, name: cardName(name) }));
+  if (left.length === 1 && cards.length === 1) return new Map([[left[0].key, cards[0].uuid]]);
+  const result = new Map<string, string>();
+  for (const { key, name } of left) {
+    const sameName = cards.filter((c) => c.name === name);
+    if (sameName.length === 1 && left.filter((l) => l.name === name).length === 1) result.set(key, sameName[0].uuid);
+  }
+  return result;
+}
+
 interface NvidiaAdapterMap {
   uuidFor(key: string): string | null;
-  refresh(rows: ReadonlyArray<PdhProcRow>): Promise<void>;
+  refresh(rows: ReadonlyArray<PdhProcRow>, adapters: ReadonlyArray<PdhAdapter>): Promise<void>;
 }
 
 function createNvidiaAdapterMap(nvidiaSmiPath: string): NvidiaAdapterMap {
   let byKey = new Map<string, string>();
   let refreshedAt = 0;
+  let warned = false;
 
   async function smi(args: string[]): Promise<string | null> {
     try {
@@ -280,22 +348,34 @@ function createNvidiaAdapterMap(nvidiaSmiPath: string): NvidiaAdapterMap {
 
   return {
     uuidFor: (key) => byKey.get(key) ?? null,
-    async refresh(rows): Promise<void> {
+    async refresh(rows, adapters): Promise<void> {
       if (rows.every((r) => byKey.has(r.key))) return;
       if (Date.now() - refreshedAt < NVIDIA_MAP_TTL_MS) return;
       refreshedAt = Date.now();
       const [busOut, pidsOut] = await Promise.all([
-        smi(['--query-gpu=pci.bus_id,uuid', '--format=csv,noheader']),
+        smi(['--query-gpu=pci.bus_id,uuid,name', '--format=csv,noheader']),
         smi(['-q', '-d', 'PIDS']),
       ]);
-      if (busOut === null || pidsOut === null) return;
+      if (busOut === null) return;
       const uuidByBus = parseBusUuidMap(busOut);
       const uuidByPid = new Map<number, string>();
-      for (const e of parseQueryPids(pidsOut)) {
+      for (const e of parseQueryPids(pidsOut ?? '')) {
         const uuid = uuidByBus.get(e.busId);
         if (uuid) uuidByPid.set(e.pid, uuid);
       }
       byKey = matchAdaptersToUuids(rows, uuidByPid);
+      const mapped = new Set(byKey.values());
+      const nameByUuid = new Map<string, string>();
+      for (const line of busOut.split('\n')) {
+        const [, uuid, name] = line.split(',').map((s) => s.trim());
+        if (uuid && name && !mapped.has(uuid)) nameByUuid.set(uuid, name);
+      }
+      const keys = rows.map((r) => r.key).filter((k) => !byKey.has(k));
+      for (const [key, uuid] of matchAdaptersByName(keys, adapters, nameByUuid)) byKey.set(key, uuid);
+      if (byKey.size === 0 && rows.length > 0 && !warned) {
+        warned = true;
+        logger.warn('proc', 'GPU processes found, but none could be attributed to an NVIDIA card: the process list stays empty');
+      }
     },
   };
 }
@@ -333,7 +413,7 @@ export function createPdhProcessCollector(opts: PdhProcessCollectorOptions): Pro
       lastErrLogged = payload.err;
       logger.warn('proc', `pdh: PowerShell reported: ${payload.err}`);
     }
-    if (nvidiaMap) await nvidiaMap.refresh(payload.procs);
+    if (nvidiaMap) await nvidiaMap.refresh(payload.procs, payload.adapters);
 
     const now = Date.now();
     const alive = new Set<number>();

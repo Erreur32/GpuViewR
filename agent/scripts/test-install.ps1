@@ -73,6 +73,17 @@ try {
   $rows = Invoke-AsService '"rows=" + @(Get-CimInstance Win32_PerfFormattedData_GPUPerformanceCounters_GPUEngine).Count' 'gpvr-probe'
   Check 'that account can read the GPU counters' ($rows -match 'rows=[1-9]')
 
+  # How processes are tied to an NVIDIA card: the adapter ids of the counters
+  # must be the ones in the registry.
+  $ids = Invoke-AsService @'
+Get-CimInstance Win32_PerfFormattedData_GPUPerformanceCounters_GPUEngine | ForEach-Object { if ($_.Name -match 'luid_(0x\w+?_0x\w+?)_phys') { 'counter ' + $matches[1] } } | Sort-Object -Unique
+Get-ChildItem 'HKLM:\SOFTWARE\Microsoft\DirectX' | Get-ItemProperty | Where-Object { $null -ne $_.AdapterLuid } | ForEach-Object { $h = ([int64]$_.AdapterLuid).ToString('X16'); 'registry 0x' + $h.Substring(0, 8) + '_0x' + $h.Substring(8) + ' vendor=' + $_.VendorId + ' ' + $_.Description }
+'@ 'gpvr-adapters'
+  Write-Host $ids
+  $known = [regex]::Matches($ids, 'registry (\S+)') | ForEach-Object { $_.Groups[1].Value }
+  Check 'the counters and the registry name the same adapters' `
+    (@([regex]::Matches($ids, 'counter (\S+)') | Where-Object { $known -contains $_.Groups[1].Value }).Count -gt 0)
+
   # Hub-pushed update: the launcher swaps the staged bundle in.
   $hash = (Get-FileHash "$dir\agent.mjs").Hash
   Copy-Item "$dir\agent.mjs" "$dir\agent.mjs.pending"; Add-Content "$dir\agent.mjs.pending" '// staged'

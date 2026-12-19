@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { matchAdaptersToUuids, parsePdhProcLine, pdhDisplayName, pdhKeepRow, pdhType } from './processesWindowsPdh.js';
+import { matchAdaptersByName, matchAdaptersToUuids, parsePdhProcLine, pdhDisplayName, pdhKeepRow, pdhType } from './processesWindowsPdh.js';
 
 const DGPU = 'luid_0x00000000_0x0000D1B5_phys_0';
 const IGPU = 'luid_0x00000000_0x0000C9A5_phys_0';
@@ -21,7 +21,7 @@ test('parsePdhProcLine: keeps well-formed rows, drops malformed ones', () => {
 });
 
 test('parsePdhProcLine: surfaces err, rejects non-JSON', () => {
-  assert.deepEqual(parsePdhProcLine('{"procs":[],"err":"no_counters"}'), { procs: [], err: 'no_counters' });
+  assert.deepEqual(parsePdhProcLine('{"procs":[],"err":"no_counters"}'), { procs: [], adapters: [], err: 'no_counters' });
   assert.equal(parsePdhProcLine('WARNING: something'), null);
 });
 
@@ -60,6 +60,25 @@ test('matchAdaptersToUuids: two NVIDIA cards map one-to-one', () => {
   const m = matchAdaptersToUuids(rows, uuidByPid);
   assert.equal(m.get(DGPU), 'GPU-a');
   assert.equal(m.get(second), 'GPU-b');
+});
+
+test('matchAdaptersByName: the NVIDIA adapter is found without any pid', () => {
+  const adapters = [
+    { luid: 'luid_0x00000000_0x0000C9A5', vendor: 0x1002, name: 'AMD Radeon(TM) Graphics' },
+    { luid: 'luid_0x00000000_0x0000d1b5', vendor: 0x10de, name: 'NVIDIA GeForce RTX 3090' },
+    // left over from an earlier boot: no counter uses it
+    { luid: 'luid_0x00000000_0x0000AAAA', vendor: 0x10de, name: 'NVIDIA GeForce RTX 3090' },
+  ];
+  const m = matchAdaptersByName([DGPU, IGPU, DGPU], adapters, new Map([['GPU-rtx', 'GeForce RTX 3090']]));
+  assert.deepEqual([...m], [[DGPU, 'GPU-rtx']]);
+});
+
+test('matchAdaptersByName: several cards go by name, identical ones stay unmapped', () => {
+  const nv = (id: string, name: string) => ({ luid: `luid_0x00000000_0x0000${id}`, vendor: 0x10de, name });
+  const keys = ['D1B5', 'E000', 'F000'].map((id) => `luid_0x00000000_0x0000${id}_phys_0`);
+  const adapters = [nv('D1B5', 'NVIDIA RTX A'), nv('E000', 'NVIDIA RTX B'), nv('F000', 'NVIDIA RTX B')];
+  const cards = new Map([['GPU-a', 'NVIDIA RTX A'], ['GPU-b1', 'NVIDIA RTX B'], ['GPU-b2', 'NVIDIA RTX B']]);
+  assert.deepEqual([...matchAdaptersByName(keys, adapters, cards)], [[keys[0], 'GPU-a']]);
 });
 
 test('pdhKeepRow: real VRAM footprint or recent GPU activity only', () => {

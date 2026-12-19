@@ -5,6 +5,16 @@ All notable changes to GpuViewR are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.19.1] - 2026-12-19
+
+### Fixed
+
+- **Windows with an NVIDIA card: the process list was empty since v0.19.0.** The agent could no longer tie processes to the card from its new account. It now recognizes the card without any extra right, and logs a warning if it can't. With two identical cards, the list may still need `-AsSystem`.
+
+### Security
+
+- Dependency updates, including `semver` 7.8.6 (CVE-2026-137201).
+
 ## [0.19.0] - 2026-12-19
 
 ### Security
