@@ -1,7 +1,6 @@
-release: v0.15.0 agent connection hardening
+release: v0.16.0 one-time enrollment codes
 
-- hub: a malformed frame before authentication no longer stops the process
-- hub: deleting a host or rotating its token cuts the live agent
-- hub: 1 MiB frame cap, limits on credential checks and wrong tokens
-- agent: token in the Authorization header, query string only for older hubs
-- agent: AGENT_HUB_UPDATES=0 / --no-hub-update refuses hub-pushed bundles
+- install commands carry a code valid 15 minutes and usable once, traded by
+  the installer for the agent's token (POST /api/agent-enroll)
+- rotating a token cuts the agent off and returns a new code
+- installed agents keep their token

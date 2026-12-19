@@ -195,6 +195,7 @@ function migrateMultiHost(database: Database.Database): void {
   //    to the index-based palette (FleetChart.tsx's hostColor()).
   //  - v0.13.0 ips (JSON array of agent-reported LAN IPv4s) and
   //    remote_addr (where the agent connects from), for /api/v1/hosts.
+  //  - v0.16.0 pending one-time enrollment code (services/enrollment.ts).
   const nullableColumns: ReadonlyArray<readonly [string, 'INTEGER' | 'TEXT']> = [
     ['last_update_check_at', 'INTEGER'],
     ['last_update_pushed_at', 'INTEGER'],
@@ -202,6 +203,8 @@ function migrateMultiHost(database: Database.Database): void {
     ['color', 'TEXT'],
     ['ips', 'TEXT'],
     ['remote_addr', 'TEXT'],
+    ['enroll_hash', 'TEXT'],
+    ['enroll_expires_at', 'INTEGER'],
   ];
   for (const [name, type] of nullableColumns) {
     if (!hostCols.some((c) => c.name === name)) {

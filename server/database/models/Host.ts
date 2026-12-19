@@ -28,7 +28,8 @@ export interface HostRecord {
   hostname: string | null;
   kind: HostKind;
   endpoint: string | null;
-  /** bcrypt hash of the enrollment token. NULL for kind='local'. */
+  /** bcrypt hash of the agent's token. NULL for kind='local', and until the
+   *  enrollment code has been used. */
   token_hash: string | null;
   /** JSON string of { gpu, system, temps, processes } booleans, or null until first hello. */
   capabilities: string | null;
@@ -66,6 +67,18 @@ export interface HostRecord {
   ips: string | null;
   /** Address the agent's WebSocket came from, refreshed on every connect. */
   remote_addr: string | null;
+  /** SHA-256 of the pending one-time enrollment code (services/enrollment.ts). */
+  enroll_hash: string | null;
+  /** Unix epoch seconds. */
+  enroll_expires_at: number | null;
+}
+
+/** A host without its secrets, the only shape that may leave the server. */
+export type PublicHost = Omit<HostRecord, 'token_hash' | 'enroll_hash' | 'enroll_expires_at'>;
+
+export function stripSecrets(h: HostRecord): PublicHost {
+  const { token_hash: _t, enroll_hash: _h, enroll_expires_at: _e, ...rest } = h;
+  return rest;
 }
 
 export interface HostInsertInput {
@@ -105,7 +118,9 @@ CREATE TABLE IF NOT EXISTS hosts (
   last_update_pushed_version TEXT,
   color         TEXT,
   ips           TEXT,
-  remote_addr   TEXT
+  remote_addr   TEXT,
+  enroll_hash       TEXT,
+  enroll_expires_at INTEGER
 );
 
 CREATE INDEX IF NOT EXISTS idx_hosts_status ON hosts(status);
@@ -115,6 +130,8 @@ CREATE INDEX IF NOT EXISTS idx_hosts_kind   ON hosts(kind);
 export function ensureHostsSchema(db = getDatabase()): void {
   db.exec(DDL);
 }
+
+const ENROLL_CODE_VALID = "id = ? AND enroll_hash = ? AND enroll_expires_at > ? AND status <> 'disabled'";
 
 export const HostsRepo = {
   list(): HostRecord[] {
@@ -195,6 +212,21 @@ export const HostsRepo = {
     getDatabase()
       .prepare('UPDATE hosts SET hostname = ?, ips = ? WHERE id = ? AND (hostname IS NOT ? OR ips IS NOT ?)')
       .run(hostname, json, id, hostname, json);
+  },
+
+  setEnrollCode(id: string, hash: string, expiresAt: number): void {
+    getDatabase().prepare('UPDATE hosts SET enroll_hash = ?, enroll_expires_at = ? WHERE id = ?').run(hash, expiresAt, id);
+  },
+
+  hasEnrollCode(id: string, hash: string, now: number): boolean {
+    return getDatabase().prepare(`SELECT 1 FROM hosts WHERE ${ENROLL_CODE_VALID}`).get(id, hash, now) !== undefined;
+  },
+
+  /** Swaps a valid code for a token in one statement, so it works once. */
+  redeemEnrollCode(id: string, hash: string, now: number, tokenHash: string): boolean {
+    return getDatabase()
+      .prepare(`UPDATE hosts SET token_hash = ?, enroll_hash = NULL, enroll_expires_at = NULL WHERE ${ENROLL_CODE_VALID}`)
+      .run(tokenHash, id, hash, now).changes > 0;
   },
 
   setRemoteAddr(id: string, addr: string | null): void {

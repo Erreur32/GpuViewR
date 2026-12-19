@@ -203,6 +203,18 @@ try {
 }
 Ok "Bundle saved to $BinPath"
 
+# A one-time code (gpvc_...) from the hub UI is traded for the agent's own
+# token. Done late, so a failed preflight doesn't use the code up.
+if ($Secret.StartsWith('gpvc_')) {
+  try {
+    $Secret = [string](Invoke-RestMethod -Method Post -Uri "$HttpUrl/api/agent-enroll" `
+      -Headers @{ Authorization = "Bearer $HostId.$Secret" } -UseBasicParsing)
+  } catch {
+    Die "The hub refused the enrollment code ($($_.Exception.Message)). It works once and for 15 minutes: get a new one in Settings > Hosts > Rotate token."
+  }
+  if (-not $Secret.StartsWith('gpvr_')) { Die "Unexpected answer from $HttpUrl/api/agent-enroll." }
+}
+
 # ──────────────────────────────────────────────────────────────────────
 # Env file — sourced by launcher.ps1 before invoking node. We use a
 # .ps1 fragment instead of a .env because Scheduled Task actions don't

@@ -146,7 +146,7 @@ function handleHealthSystem(ctx: RouteCtx): Response | null {
         enrolled_at: Math.floor(Date.now() / 1000), last_seen: null,
         status: 'pending',
       },
-      token: 'gpvr_demo-token-not-real-' + demoTokenSuffix(),
+      code: 'demo-host.gpvc_demo-code-not-real-' + demoTokenSuffix(),
     });
   }
   if (ctx.url.pathname === '/api/system') return json(fakeSystem());

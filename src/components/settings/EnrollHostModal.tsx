@@ -15,12 +15,11 @@ import {
 type Props = Readonly<{ onClose: () => void }>;
 type Stage = 'form' | 'token';
 
-// Returned by POST /api/hosts — copied locally because the modal owns
-// the lifecycle (the store keeps only the hash post-enroll, so we hold
-// the plaintext only as long as the modal is open).
+// Built from POST /api/hosts. The one-time code only lives in this modal.
 interface EnrollResult {
   hostId: string;
-  token: string;
+  /** `<host_id>.<code>` */
+  code: string;
   hubHttp: string;
   hubWs: string;
 }
@@ -67,7 +66,7 @@ export default function EnrollHostModal({ onClose }: Props) {
       const wsProto = useTls ? 'wss' : 'ws';
       const hubHttp = `${httpProto}://${host}`;
       const hubWs = `${wsProto}://${host}/agent`;
-      setResult({ hostId: r.host.id, token: r.token, hubHttp, hubWs });
+      setResult({ hostId: r.host.id, code: r.code, hubHttp, hubWs });
       setStage('token');
     } catch (err) {
       notify('error', t('hosts.enroll_failed'), (err as Error).message);
@@ -108,10 +107,10 @@ export default function EnrollHostModal({ onClose }: Props) {
   }, [onClose]);
 
   // Four install one-liners (Linux bash, Docker, Windows PowerShell,
-  // macOS bash), pre-filled with the composite "host_id.secret"
-  // token. Shared with RotateTokenModal — see _installCommands.tsx.
+  // macOS bash), pre-filled with the one-time code. Shared
+  // with RotateTokenModal, see _installCommands.tsx.
   const cmdByMode = result
-    ? buildInstallCommands(result.hubHttp, `${result.hostId}.${result.token}`)
+    ? buildInstallCommands(result.hubHttp, result.code)
     : { curl: '', docker: '', windows: '', macos: '' };
   const hintKeyByMode: Record<InstallMode, string> = {
     curl: 'hosts.install_curl_hint',
@@ -174,9 +173,9 @@ export default function EnrollHostModal({ onClose }: Props) {
           />
 
           <CopyValueBlock
-            label={t('hosts.agent_token')}
-            value={result.token}
-            onCopy={() => copy(result.token, 'token')}
+            label={t('hosts.enroll_code')}
+            value={result.code}
+            onCopy={() => copy(result.code, 'token')}
             copied={copied === 'token'}
             sensitive
           />

@@ -5,6 +5,16 @@ All notable changes to GpuViewR are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.16.0] - 2026-12-19
+
+### Security
+
+- **One-time enrollment codes**: the install command from **Add host** or **Rotate token** now carries a code valid 15 minutes and usable once, instead of the agent's permanent token. The installer trades it for the token, which is no longer displayed, copied around or left in a shell history. Agents already installed are not affected.
+
+### Changed
+
+- `POST /api/hosts` and `POST /api/hosts/:id/rotate-token` return `{ code, expires_at }` instead of `{ token }`. Custom installers trade the code at `POST /api/agent-enroll` (see Docs/REMOTE_HOSTS.md).
+
 ## [0.15.0] - 2026-12-19
 
 ### Security
