@@ -84,8 +84,16 @@ iex (iwr "$env:GPVR_HUB_URL/install.ps1" -UseBasicParsing).Content
 - The process list comes from the per-process PDH counters, filtered to
   processes holding 256+ MiB of VRAM or active on the GPU in the last 30
   seconds.
-- The installer registers a SYSTEM Scheduled Task that survives reboots
-  and supervises the agent. Logs: `C:\ProgramData\GpuViewR-Agent\agent.log`.
+- The installer registers a Scheduled Task that survives reboots and
+  supervises the agent. Logs (from an elevated PowerShell):
+  `C:\ProgramData\GpuViewR-Agent\agent.log`.
+- From v0.19 the agent runs as LOCAL SERVICE, an account with almost no
+  rights, instead of SYSTEM, and only its own task can read the token. An
+  agent already installed changes when you run the installer again (**Rotate
+  token** gives the command).
+- LOCAL SERVICE cannot read the command line of other users' processes: some
+  model names may be missing from the process list. Node.js must be installed
+  for all users. To run as SYSTEM as before, add `-AsSystem`.
 
 ## macOS (Apple Silicon)
 

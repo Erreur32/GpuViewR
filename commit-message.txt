@@ -1,6 +1,6 @@
-release: v0.18.1 publish the signed hub image, fix the Windows installer
+release: v0.19.0 Windows agent without SYSTEM rights
 
-- ci: pass the multi-line signing key in one piece (the v0.18.0 hub image
-  was never published)
-- windows installer: ASCII only, PowerShell 5.1 could not parse it
-- windows installer: valid enrollment header with -Pin
+- windows installer: the agent runs as LOCAL SERVICE, its files are only
+  open to its own task (SID), -AsSystem keeps the previous behaviour
+- windows installer: waits for the agent to reach the hub
+- ci: end-to-end test of the installer on a Windows runner
