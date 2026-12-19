@@ -208,7 +208,9 @@ function safeSend(ws: WebSocket, payload: unknown): void {
 const __filename = fileURLToPath(import.meta.url);
 const BUNDLE_PATH = path.resolve(path.dirname(__filename), '..', '..', 'agent', 'dist', 'agent.mjs');
 
-interface CachedBundle { base64: string; sha256: string; size: number; version: string }
+/** `signature` is null on a hub built without the release key: agents from
+ *  v0.18 refuse such a bundle. */
+interface CachedBundle { base64: string; sha256: string; size: number; version: string; signature: string | null }
 let cachedBundle: CachedBundle | null = null;
 /** In-memory per-host throttle: last push timestamp. Resets on hub
  *  restart, which is exactly what we want — a fresh hub means a fresh
@@ -239,6 +241,16 @@ function bootstrapCooldownFromDb(): void {
   if (restored > 0) logger.info('agent', `Auto-update cooldown bootstrapped from DB: ${restored} host(s)`);
 }
 
+/** Written by agent/scripts/sign.mjs next to the bundle, in official images. */
+function readBundleSignature(sha256: string, hubVersion: string): string | null {
+  try {
+    const sig = JSON.parse(fs.readFileSync(`${BUNDLE_PATH}.sig`, 'utf8')) as Record<string, unknown>;
+    return sig.sha256 === sha256 && sig.version === hubVersion && typeof sig.signature === 'string' ? sig.signature : null;
+  } catch {
+    return null;
+  }
+}
+
 function loadBundle(hubVersion: string): CachedBundle | null {
   if (cachedBundle) return cachedBundle;
   if (!fs.existsSync(BUNDLE_PATH)) {
@@ -251,7 +263,9 @@ function loadBundle(hubVersion: string): CachedBundle | null {
     return null;
   }
   const sha256 = createHash('sha256').update(buf).digest('hex');
-  cachedBundle = { base64: buf.toString('base64'), sha256, size: buf.length, version: hubVersion };
+  const signature = readBundleSignature(sha256, hubVersion);
+  cachedBundle = { base64: buf.toString('base64'), sha256, size: buf.length, version: hubVersion, signature };
+  if (!signature) logger.warn('agent', 'Agent bundle not signed: agents from v0.18 will refuse updates from this hub');
   logger.info('agent', `Auto-update bundle cached: ${buf.length}B, sha256=${sha256.slice(0, 12)}…, version=${hubVersion}`);
   return cachedBundle;
 }
@@ -326,6 +340,7 @@ export function forceAgentUpdate(
     sha256: bundle.sha256,
     size: bundle.size,
     bundle_b64: bundle.base64,
+    signature: bundle.signature,
   });
   // Persist for the UI tooltip + cooldown survival across hub restarts.
   HostsRepo.update(hostId, {
@@ -416,6 +431,7 @@ export function maybePushAutoUpdate(ws: WebSocket, host: HostRecord, hubVersion:
     sha256: bundle.sha256,
     size: bundle.size,
     bundle_b64: bundle.base64,
+    signature: bundle.signature,
   });
   // Persist for the UI tooltip + cooldown survival across hub restarts.
   HostsRepo.update(host.id, {

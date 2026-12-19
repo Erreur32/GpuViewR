@@ -1,7 +1,7 @@
-release: v0.17.0 pinned HTTPS between agents and the hub
+release: v0.18.0 signed agent updates
 
-- hub: optional HTTPS port for agents (AGENT_TLS_PORT) with its own
-  certificate, limited to install scripts, enrollment and /agent
-- agent and installers: --pin / HUB_CERT, only that hub is trusted
-- ui: install, upgrade and uninstall commands use that port when it is open
-- agent: parseHubTargets honours the environment it is given
+- agent: a bundle pushed by the hub needs the project's Ed25519 release
+  signature and must not be older than the running version
+- release pipeline: the hub image carries the signature; the build fails
+  when the key is missing or unknown to the agent
+- hub: forwards the signature, warns when its bundle is not signed

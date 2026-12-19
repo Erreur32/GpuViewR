@@ -35,12 +35,12 @@ import {
   constants as fsConstants,
 } from "node:fs";
 import { dirname } from "node:path";
-import { createHash } from "node:crypto";
 import { WebSocket } from "ws";
 import { logger } from "./logger.js";
 import type { GpuSample } from "../../server/services/parsers/nvidia.js";
 import type { AgentGpuProcess, ProcessVisibility } from "./collectors/processes.js";
 import type { AgentConfig, HubTarget } from "./config.js";
+import { refusalReason } from "./updateSignature.js";
 import { hasPtraceCap } from "./collectors/processesAmdgpuFdinfo.js";
 import { collectHostIdentity, type HostIdentity } from "./collectors/hostIdentity.js";
 
@@ -395,7 +395,7 @@ export function createTransport(config: AgentConfig): Transport {
       case "agent_update":
         // Self-replace + exit. systemd / Docker restart-policy picks
         // up the new binary on the next launch. Failures (bad
-        // checksum, write error) are logged and the agent keeps
+        // signature, write error) are logged and the agent keeps
         // running the old version — never crash on a bad push.
         applyAgentUpdate(conn, frame);
         break;
@@ -420,39 +420,14 @@ export function createTransport(config: AgentConfig): Transport {
       return;
     }
     const targetVersion = String(frame.target_version ?? "?");
-    const sha256 = String(frame.sha256 ?? "");
-    const sizeClaim = Number(frame.size ?? 0);
-    const b64 = String(frame.bundle_b64 ?? "");
-    if (!sha256 || !b64) {
-      logger.warn(
-        conn.tag,
-        "agent_update: missing sha256 or bundle_b64; ignoring",
-      );
-      return;
-    }
-    let buf: Buffer;
-    try {
-      buf = Buffer.from(b64, "base64");
-    } catch (err) {
-      logger.warn(
-        conn.tag,
-        `agent_update: base64 decode failed: ${(err as Error).message}`,
-      );
-      return;
-    }
-    if (sizeClaim && buf.length !== sizeClaim) {
-      logger.warn(
-        conn.tag,
-        `agent_update: size mismatch (got ${buf.length}, expected ${sizeClaim})`,
-      );
-      return;
-    }
-    const computed = createHash("sha256").update(buf).digest("hex");
-    if (computed !== sha256) {
-      logger.warn(
-        conn.tag,
-        `agent_update: sha256 mismatch (got ${computed.slice(0, 12)}…, expected ${sha256.slice(0, 12)}…)`,
-      );
+    const buf = Buffer.from(String(frame.bundle_b64 ?? ""), "base64");
+    // Covers the content too: the signature is over its SHA-256.
+    const refusal = refusalReason(
+      { bundle: buf, version: targetVersion, signature: String(frame.signature ?? "") },
+      AGENT_VERSION,
+    );
+    if (refusal) {
+      logger.warn(conn.tag, `agent_update refused: ${refusal}`);
       return;
     }
     // process.argv[1] is the path of the launched script — for the

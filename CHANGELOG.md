@@ -5,6 +5,16 @@ All notable changes to GpuViewR are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.18.0] - 2026-12-19
+
+### Security
+
+- **Agent updates are signed.** Official hub images carry an Ed25519 signature of the agent bundle, made in the release pipeline. From this version an agent refuses a pushed bundle that is unsigned, modified, signed by another key or older than itself, so a compromised hub can no longer run its own code on the fleet. Until now the checksum travelled with the code and proved nothing.
+
+### Changed
+
+- **Hubs built from source** cannot push updates to agents from v0.18 on: re-run the installer (`--upgrade` on Linux) instead.
+
 ## [0.17.0] - 2026-12-19
 
 ### Security

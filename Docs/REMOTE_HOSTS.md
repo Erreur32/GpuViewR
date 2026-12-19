@@ -127,8 +127,11 @@ the same row pushes immediately.
 
 The hub pushes the new `agent.mjs` over the existing WebSocket when an
 agent reconnects with an older version, and on a periodic check (hourly by
-default, `AUTO_UPDATE_CHECK_INTERVAL_MS`). The bundle is checked against
-its SHA256 and swapped atomically, then the agent restarts:
+default, `AUTO_UPDATE_CHECK_INTERVAL_MS`). From v0.18 the agent installs a
+bundle only if it carries the project's release signature (Ed25519, public
+key built into the agent) and is not older than the running version: a
+compromised hub cannot push its own code. The bundle is then swapped
+atomically and the agent restarts:
 
 | Install | How the new version starts |
 |---|---|
@@ -137,8 +140,12 @@ its SHA256 and swapped atomically, then the agent restarts:
 | macOS | Swapped in place, `launchctl kickstart -k` restarts the LaunchAgent |
 | Docker | Not supported: the bundle lives in the read-only image. Use `docker compose pull && docker compose up -d` |
 
+**Hub built from source.** Only the official images carry the signature.
+Agents of a hub you build yourself refuse its updates: re-run the installer
+(`--upgrade` on Linux) after each hub update.
+
 **Refusing hub updates on a machine.** The toggle lives on the hub, so it
-does not protect a machine from a compromised hub. To decide on the machine
+only decides what the hub sends. To decide on the machine
 itself, install with `--no-hub-update` (`-NoHubUpdate` on Windows) or set
 `AGENT_HUB_UPDATES=0` in the agent's config: the agent then ignores every
 pushed bundle, and later installer runs keep the choice. Update it by
