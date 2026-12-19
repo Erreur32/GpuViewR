@@ -11,13 +11,13 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { AddressInfo } from 'node:net';
+import net, { AddressInfo } from 'node:net';
 import Database from 'better-sqlite3';
 import bcrypt from 'bcryptjs';
 import { WebSocket } from 'ws';
 import { _setDatabaseForTests, closeDatabase } from '../database/connection.js';
 import { HostsRepo } from '../database/models/Host.js';
-import { authenticateAgent, normalizeRemoteAddr, parseHostInfo, setupAgentIngestWS } from './agentIngestWS.js';
+import { authenticateAgent, disconnectAgent, forceAgentUpdate, liveAgentSockets, normalizeRemoteAddr, parseHostInfo, setupAgentIngestWS } from './agentIngestWS.js';
 import { metricsBus, type SampleEvent, type HostStatusEvent } from './_metricsBus.js';
 import type { GpuSample } from './parsers/nvidia.js';
 
@@ -258,4 +258,118 @@ test('parseHostInfo / normalizeRemoteAddr: defensive parsing', () => {
   assert.equal(normalizeRemoteAddr('fe80::1'), 'fe80::1');
   assert.equal(normalizeRemoteAddr('unknown'), null);
   assert.equal(normalizeRemoteAddr('<script>, 10.0.0.1'), null);
+});
+
+function closeCodeOf(ws: WebSocket): Promise<number> {
+  return new Promise((resolve, reject) => {
+    ws.on('close', (code) => resolve(code));
+    ws.on('error', () => { /* close follows */ });
+    setTimeout(() => reject(new Error('close timeout')), 3000).unref();
+  });
+}
+
+function connectWithHeaders(token: string, hostId: string): WebSocket {
+  return new WebSocket(`${baseUrl}/agent`, {
+    headers: { Authorization: `Bearer ${token}`, 'X-GpuViewR-Host': hostId },
+  });
+}
+
+function welcomed(ws: WebSocket): Promise<void> {
+  return new Promise((resolve, reject) => {
+    ws.once('message', () => resolve());
+    ws.once('error', reject);
+    ws.once('close', (code) => reject(new Error(`closed ${code}`)));
+  });
+}
+
+/** Upgrade by hand, followed at once by a frame the server must refuse. */
+function sendBadFrameBeforeAuth(): Promise<void> {
+  return new Promise((resolve) => {
+    const { port } = server.address() as AddressInfo;
+    const c = net.connect(port, '127.0.0.1');
+    c.on('error', () => { /* reset by the server */ });
+    c.on('close', () => resolve());
+    c.resume();
+    const upgrade = [
+      'GET /agent HTTP/1.1', 'Host: x', 'Upgrade: websocket', 'Connection: Upgrade',
+      'Sec-WebSocket-Version: 13', 'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==', '', '',
+    ].join('\r\n');
+    c.write(Buffer.concat([Buffer.from(upgrade), Buffer.from([0x81, 0x01, 0x41])]));
+  });
+}
+
+test('WS: a bad frame before authentication does not crash the hub', async () => {
+  await sendBadFrameBeforeAuth();
+  const ws = connectWithHeaders(VALID_TOKEN, VALID_HOST_ID);
+  await welcomed(ws);
+  ws.close();
+});
+
+test('WS: header credentials are accepted and the hub announces them', async () => {
+  const ws = connectWithHeaders(VALID_TOKEN, VALID_HOST_ID);
+  let mark: unknown;
+  ws.on('upgrade', (res) => { mark = res.headers['x-gpuviewr-auth']; });
+  await welcomed(ws);
+  ws.close();
+  assert.equal(mark, 'header');
+});
+
+test('WS: a frame over the size limit closes the socket (1009)', async () => {
+  const ws = connectWithHeaders(VALID_TOKEN, VALID_HOST_ID);
+  await welcomed(ws);
+  const closed = closeCodeOf(ws);
+  ws.send('x'.repeat(1024 * 1024 + 1));
+  assert.equal(await closed, 1009);
+});
+
+for (const [why, code] of [['removed', 4001], ['rotated', 4001], ['disabled', 4003]] as const) {
+  test(`disconnectAgent: ${why} cuts the live agent with ${code}`, async () => {
+    const ws = connectWithHeaders(VALID_TOKEN, VALID_HOST_ID);
+    await welcomed(ws);
+    const closed = closeCodeOf(ws);
+    const samples: SampleEvent[] = [];
+    const onSample = (e: SampleEvent) => samples.push(e);
+    metricsBus.on('sample', onSample);
+    assert.equal(disconnectAgent(VALID_HOST_ID, why), true);
+    // Already on its way when the hub cuts: must be dropped.
+    ws.send(JSON.stringify({ type: 'sample', samples: [fakeSample(0)] }));
+    assert.equal(await closed, code);
+    metricsBus.off('sample', onSample);
+    assert.equal(samples.length, 0);
+    assert.equal(liveAgentSockets.has(VALID_HOST_ID), false);
+  });
+}
+
+test('authenticateAgent: a token rotated during the check is refused', async () => {
+  const before = HostsRepo.findById(VALID_HOST_ID)!.token_hash;
+  const pending = authenticateAgent(VALID_TOKEN, VALID_HOST_ID);
+  HostsRepo.update(VALID_HOST_ID, { token_hash: 'changed' });
+  const r = await pending;
+  HostsRepo.update(VALID_HOST_ID, { token_hash: before });
+  assert.equal(r.reason, 'bad_token');
+});
+
+test('forceAgentUpdate: refused when the machine declined hub updates', async () => {
+  const ws = connectWithHeaders(VALID_TOKEN, VALID_HOST_ID);
+  await welcomed(ws);
+  HostsRepo.update(VALID_HOST_ID, { install_mode: 'systemd', capabilities: JSON.stringify({ hub_updates: false }) });
+  const r = forceAgentUpdate(VALID_HOST_ID, '99.0.0');
+  ws.close();
+  assert.equal(r.ok, false);
+  assert.equal(r.ok === false && r.status, 409);
+  assert.match(r.ok === false ? r.reason : '', /refuses updates/);
+});
+
+// Last: it uses up the failure allowance of this caller for this host.
+test('WS: repeated wrong tokens for one host end in HTTP 429', async () => {
+  let refused: number | undefined;
+  for (let i = 0; i < 40 && refused === undefined; i++) {
+    const ws = connectWithHeaders('wrong', VALID_HOST_ID);
+    refused = await new Promise<number | undefined>((resolve) => {
+      ws.on('unexpected-response', (_req, res) => { res.resume(); resolve(res.statusCode); });
+      ws.on('close', () => resolve(undefined));
+      ws.on('error', () => { /* close follows */ });
+    });
+  }
+  assert.equal(refused, 429);
 });

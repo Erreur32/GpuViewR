@@ -1,5 +1,7 @@
-release: v0.14.4 security fixes (Node 22.24.0, tar-fs, glob)
+release: v0.15.0 agent connection hardening
 
-- Docker: node:22-trixie-slim digest with Node 22.24.0 for hub and agent (13 Snyk Container highs)
-- tar-fs 2.1.6 via better-sqlite3 (Snyk symlink traversal, high)
-- npm override: glob 14.0.9 / minimatch 11.0.12 under workbox-build (Dependabot #66, #71, #75)
+- hub: a malformed frame before authentication no longer stops the process
+- hub: deleting a host or rotating its token cuts the live agent
+- hub: 1 MiB frame cap, limits on credential checks and wrong tokens
+- agent: token in the Authorization header, query string only for older hubs
+- agent: AGENT_HUB_UPDATES=0 / --no-hub-update refuses hub-pushed bundles

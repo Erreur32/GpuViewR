@@ -105,6 +105,9 @@ function detectInstallMode(): InstallMode {
   return "unknown";
 }
 
+/** Installs that can swap their own bundle (same list as the hub). */
+const SELF_UPDATE_MODES: ReadonlySet<InstallMode> = new Set(["systemd", "windows", "macos"]);
+
 const BUFFER_MAX = 3600;
 const RECONNECT_MIN_MS = 1_000;
 const PING_INTERVAL_MS = 15_000;
@@ -126,6 +129,7 @@ const STABLE_RESET_MS = 30_000;
 // Module-level: same FS for every hub, so warn once per process even if
 // several hubs push the same agent_update frame.
 let agentUpdateRoWarned = false;
+let agentUpdateRefusedWarned = false;
 // Build-time inject via esbuild --define (scripts/build.mjs). The
 // typeof guard keeps `tsx`/dev runs alive — when the literal isn't
 // substituted, `typeof __AGENT_VERSION__` evaluates to 'undefined'
@@ -194,6 +198,10 @@ interface HubConnection {
   stableTimer: NodeJS.Timeout | null;
   buffer: BufferableFrame[];
   authFailures: number;
+  /** The hub predates header auth (v0.15): token in the query string. */
+  queryAuth: boolean;
+  /** The last handshake response announced header auth. */
+  headerAuthSeen: boolean;
   /** True while a drain pass is in flight. New samples produced during
    *  the drain are queued instead of sent inline — keeps the wire under
    *  the hub's rate limit (replay chunk + live samples could otherwise
@@ -218,6 +226,8 @@ export function createTransport(config: AgentConfig): Transport {
     stableTimer: null,
     buffer: [],
     authFailures: 0,
+    queryAuth: false,
+    headerAuthSeen: false,
     replaying: false,
     tag: config.hubs.length > 1 ? `hub${i + 1}` : "ws",
   }));
@@ -258,11 +268,13 @@ export function createTransport(config: AgentConfig): Transport {
     }
   }
 
-  function buildUrl(target: HubTarget): string {
+  function buildUrl(target: HubTarget, queryAuth: boolean): string {
     const u = new URL(target.url);
     if (!u.pathname || u.pathname === "/") u.pathname = "/agent";
-    u.searchParams.set("token", target.token);
-    u.searchParams.set("host_id", target.hostId);
+    if (queryAuth) {
+      u.searchParams.set("token", target.token);
+      u.searchParams.set("host_id", target.hostId);
+    }
     return u.toString();
   }
 
@@ -341,6 +353,7 @@ export function createTransport(config: AgentConfig): Transport {
         system: config.features.system,
         temps: config.features.temps,
         processes: config.features.processes,
+        hub_updates: config.hubUpdates,
         ...(PTRACE_STATE ? { ptrace: PTRACE_STATE } : {}),
       },
     });
@@ -392,6 +405,20 @@ export function createTransport(config: AgentConfig): Transport {
   }
 
   function applyAgentUpdate(conn: HubConnection, frame: IncomingFrame): void {
+    // Decided on this machine: the hub's own auto_update switch cannot be
+    // trusted to protect against the hub.
+    if (!config.hubUpdates || !SELF_UPDATE_MODES.has(INSTALL_MODE)) {
+      if (!agentUpdateRefusedWarned) {
+        agentUpdateRefusedWarned = true;
+        logger.warn(
+          conn.tag,
+          config.hubUpdates
+            ? `agent_update refused: not supported for this install (${INSTALL_MODE})`
+            : "agent_update refused: AGENT_HUB_UPDATES=0 on this machine",
+        );
+      }
+      return;
+    }
     const targetVersion = String(frame.target_version ?? "?");
     const sha256 = String(frame.sha256 ?? "");
     const sizeClaim = Number(frame.size ?? 0);
@@ -531,14 +558,29 @@ export function createTransport(config: AgentConfig): Transport {
 
   function connect(conn: HubConnection): void {
     if (stopped) return;
-    const url = buildUrl(conn.target);
+    const url = buildUrl(conn.target, conn.queryAuth);
     logger.info(
       conn.tag,
       `Connecting to ${url.replace(/token=[^&]+/, "token=***")}`,
     );
-    const opts = config.tlsInsecure ? { rejectUnauthorized: false } : {};
-    const ws = new WebSocket(url, opts);
+    const ws = new WebSocket(url, {
+      ...(config.tlsInsecure ? { rejectUnauthorized: false } : {}),
+      ...(conn.queryAuth
+        ? {}
+        : {
+            headers: {
+              Authorization: `Bearer ${conn.target.token}`,
+              "X-GpuViewR-Host": conn.target.hostId,
+            },
+          }),
+    });
     conn.ws = ws;
+    conn.headerAuthSeen = false;
+    ws.on("upgrade", (res) => {
+      conn.headerAuthSeen = res.headers["x-gpuviewr-auth"] === "header";
+      // The hub was upgraded since: back to the headers next time.
+      if (conn.headerAuthSeen) conn.queryAuth = false;
+    });
     ws.on("open", () => {
       logger.success(conn.tag, "Connection open");
       // Don't reset backoff on `open` alone — a hub that accepts the
@@ -575,6 +617,13 @@ export function createTransport(config: AgentConfig): Transport {
       // restart needed.
       if (code === 4003) {
         conn.authFailures = 0;
+        scheduleReconnect(conn);
+        return;
+      }
+      // A hub before v0.15 doesn't read the headers: same token, old way.
+      if (code === 4001 && !conn.headerAuthSeen && !conn.queryAuth) {
+        logger.info(conn.tag, "Hub without header auth, retrying with the query string");
+        conn.queryAuth = true;
         scheduleReconnect(conn);
         return;
       }

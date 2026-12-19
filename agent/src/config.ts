@@ -45,6 +45,8 @@ export interface AgentConfig {
   hostProc: string;
   reconnectMaxMs: number;
   tlsInsecure: boolean;
+  /** false = this machine refuses the bundles pushed by the hub. */
+  hubUpdates: boolean;
   mockGpu: boolean;
 }
 
@@ -279,6 +281,7 @@ export function loadConfig(): AgentConfig {
     hostProc: resolveHostProc(process.env.HOST_PROC, process.platform),
     reconnectMaxMs: parseInt10("RECONNECT_MAX_MS", 30_000),
     tlsInsecure: parseBool("TLS_INSECURE", false),
+    hubUpdates: parseBool("AGENT_HUB_UPDATES", true),
     mockGpu: parseBool("MOCK_GPU", false),
   };
 }
