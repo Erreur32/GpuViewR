@@ -13,9 +13,12 @@
 #
 # Flags:
 #   --url URL          hub URL (http(s):// — script flips to ws(s):// for the agent)
-#   --token TOKEN      one-shot enrollment token of the form `host_id.secret`
+#   --token TOKEN      `host_id.code` from the hub UI (one-time code, 15 minutes)
+#   --pin PIN          public key of the hub (base64 SHA-256), for its own HTTPS port
 #   --interval MS      collector tick in ms (default 1000)
 #   --features LIST    CSV of gpu,system,temps,processes (default gpu,system,temps — no processes, see below)
+#   --no-hub-update    refuse the agent updates pushed by the hub (re-run the installer
+#                      to update); kept by later runs
 #   --uninstall        stop the LaunchAgent, remove the plist + sudoers + install dir
 #
 # Requirements: macOS 13+ on Apple Silicon (arm64), Node.js 22+.
@@ -39,9 +42,11 @@ set -euo pipefail
 
 HUB_URL=""
 TOKEN=""
+PIN=""
 INTERVAL_MS=1000
 FEATURES="gpu,system,temps"
 UNINSTALL=0
+HUB_UPDATES=1
 
 INSTALL_DIR="${HOME}/Library/Application Support/GpuViewR-Agent"
 PLIST_LABEL="com.gpuviewr.agent"
@@ -68,10 +73,12 @@ while [[ $# -gt 0 ]]; do
   case "$1" in
     --url)        HUB_URL="$2"; shift 2 ;;
     --token)      TOKEN="$2"; shift 2 ;;
+    --pin)        PIN="$2"; shift 2 ;;
     --interval)   INTERVAL_MS="$2"; shift 2 ;;
     --features)   FEATURES="$2"; shift 2 ;;
+    --no-hub-update) HUB_UPDATES=0; shift ;;
     --uninstall)  UNINSTALL=1; shift ;;
-    -h|--help)    sed -n '2,29p' "$0" | sed 's/^# //; s/^#//'; exit 0 ;;
+    -h|--help)    sed -n '2,32p' "$0" | sed 's/^# //; s/^#//'; exit 0 ;;
     *)            die "Unknown flag: $1" ;;
   esac
 done
@@ -135,12 +142,37 @@ mkdir -p "$INSTALL_DIR"
 
 HTTP_URL="${HUB_URL/#ws:/http:}"
 HTTP_URL="${HTTP_URL/#wss:/https:}"
+
+# With --pin, the hub is recognized by its public key instead of a
+# certificate authority: -k only skips the CA check, the pin still applies.
+CURL=(curl -fsSL)
+PIN_HINT=""
+HUB_CERT=""
+if [[ -n "$PIN" ]]; then
+  [[ "$PIN" =~ ^[A-Za-z0-9+/]{43}=$ ]] || die "Invalid --pin: copy the whole command from the hub UI."
+  [[ "$HTTP_URL" == https://* ]] || die "--pin needs an https:// hub URL."
+  CURL+=(-k --pinnedpubkey "sha256//${PIN}")
+  PIN_HINT="-k --pinnedpubkey 'sha256//${PIN}' "
+  # Checked against the pin by curl; from now on the agent trusts only this.
+  HUB_CERT="$("${CURL[@]}" "${HTTP_URL%/}/agent-cert")" || die "Can't read the hub's certificate (curl error 90 = wrong key)."
+  [[ "$HUB_CERT" =~ ^[A-Za-z0-9+/]+=*$ ]] || die "Unexpected answer from ${HTTP_URL%/}/agent-cert."
+fi
 WS_URL="${HUB_URL/#http:/ws:}"
 WS_URL="${WS_URL/#https:/wss:}"
 
 say "Downloading agent bundle from ${HTTP_URL%/}/agent.mjs..."
-curl -fsSL --retry 3 -o "$BIN_PATH" "${HTTP_URL%/}/agent.mjs"
+"${CURL[@]}" --retry 3 -o "$BIN_PATH" "${HTTP_URL%/}/agent.mjs"
 chmod 0644 "$BIN_PATH"
+
+# A one-time code (gpvc_...) from the hub UI is traded for the agent's own
+# token. Done late, so a failed preflight doesn't use the code up. Passed on
+# stdin: command lines are visible to every user of the machine.
+if [[ "$SECRET" == gpvc_* ]]; then
+  SECRET="$(printf 'Authorization: Bearer %s.%s\n' "$HOST_ID" "$SECRET" \
+    | "${CURL[@]}" -X POST -H @- "${HTTP_URL%/}/api/agent-enroll")" \
+    || die "The hub refused the enrollment code: it works once and for 15 minutes. Get a new one in Settings > Hosts > Rotate token."
+  [[ "$SECRET" == gpvr_* ]] || die "Unexpected answer from ${HTTP_URL%/}/api/agent-enroll."
+fi
 
 # ──────────────────────────────────────────────────────────────────────
 # sudoers — narrowly scoped NOPASSWD rule for powermetrics only. The
@@ -179,6 +211,8 @@ fi
 # written here mainly as a human-readable record of what was installed)
 # ──────────────────────────────────────────────────────────────────────
 umask 077
+# A machine that refuses hub updates (--no-hub-update) keeps refusing them.
+if grep -qx 'AGENT_HUB_UPDATES=0' "$ENV_PATH" 2>/dev/null; then HUB_UPDATES=0; fi
 cat > "$ENV_PATH" <<EOF
 HUB_URL=${WS_URL%/}/agent
 HOST_ID=${HOST_ID}
@@ -187,6 +221,8 @@ TICK_MS=${INTERVAL_MS}
 FEATURES=${FEATURES}
 GPU_VENDOR=apple
 LOG_LEVEL=info
+AGENT_HUB_UPDATES=${HUB_UPDATES}
+HUB_CERT=${HUB_CERT}
 EOF
 chmod 0600 "$ENV_PATH"
 
@@ -212,11 +248,13 @@ cat > "$PLIST_PATH" <<EOF
   <key>EnvironmentVariables</key>
   <dict>
     <key>HUB_URL</key><string>${WS_URL%/}/agent</string>
+    <key>HUB_CERT</key><string>${HUB_CERT}</string>
     <key>HOST_ID</key><string>${HOST_ID}</string>
     <key>AGENT_TOKEN</key><string>${SECRET}</string>
     <key>TICK_MS</key><string>${INTERVAL_MS}</string>
     <key>FEATURES</key><string>${FEATURES}</string>
     <key>GPU_VENDOR</key><string>apple</string>
+    <key>AGENT_HUB_UPDATES</key><string>${HUB_UPDATES}</string>
   </dict>
   <key>StandardOutPath</key><string>${LOG_PATH}</string>
   <key>StandardErrorPath</key><string>${LOG_PATH}</string>
@@ -252,4 +290,4 @@ say "You may see a one-time system prompt about powermetrics/node monitoring"
 say "system activity or accepting incoming connections — click Allow."
 say ""
 say "To uninstall later:"
-say "  curl -fsSL ${HUB_URL%/}/install.mac.sh | bash -s -- --uninstall"
+say "  curl -fsSL ${PIN_HINT}${HTTP_URL%/}/install.mac.sh | bash -s -- --uninstall"

@@ -35,6 +35,8 @@ services:
 
     ports:
       - "${DASHBOARD_PORT:-7510}:3015"
+      # HTTPS for remote agents, with the hub's own certificate.
+      - "${AGENT_TLS_PORT:-7511}:3016"
 
     environment:
       JWT_SECRET: ${JWT_SECRET}
@@ -43,6 +45,7 @@ services:
       LOCAL_AGENT_BOOTSTRAP: ${LOCAL_AGENT_BOOTSTRAP:-}
       PORT: 3015
       DASHBOARD_PORT: ${DASHBOARD_PORT:-7510}
+      AGENT_TLS_PORT: ${AGENT_TLS_PORT:-7511}
       CONTAINER_NAME: gpuviewr-hub
       HOST_IP: ${HOST_IP:-}
       TZ: ${TZ:-Europe/Paris}

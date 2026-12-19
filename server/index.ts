@@ -19,6 +19,7 @@ import { processHistory } from './services/processHistory.js';
 import { mockAgentSeeder } from './services/mockAgentSeeder.js';
 import { setupGpuWebSocket } from './services/gpuStreamWS.js';
 import { setupAgentIngestWS } from './services/agentIngestWS.js';
+import { startAgentTls } from './services/agentTls.js';
 import { startAutoUpdateScheduler } from './services/agentUpdateScheduler.js';
 import { startHostsWatchdog } from './services/hostsWatchdog.js';
 import { startAgentMetricsPersistor, stopAgentMetricsPersistor } from './services/agentMetricsPersistor.js';
@@ -40,6 +41,7 @@ import metricsRoutes from './routes/metrics.js';
 import infoRoutes from './routes/info.js';
 import processesRoutes from './routes/processes.js';
 import hostsRoutes from './routes/hosts.js';
+import agentEnrollRoutes from './routes/agentEnroll.js';
 import llmRoutes from './routes/llm.js';
 import thresholdsRoutes from './routes/thresholds.js';
 import agentDistributionRoutes from './routes/agentDistribution.js';
@@ -157,6 +159,7 @@ async function bootstrap(): Promise<void> {
   app.use('/api/info', infoRoutes);
   app.use('/api/processes', processesRoutes);
   app.use('/api/hosts', hostsRoutes);
+  app.use('/api/agent-enroll', agentEnrollRoutes);
   app.use('/api/llm', llmRoutes);
   app.use('/api/thresholds', thresholdsRoutes);
   app.use('/api/access', accessRoutes);
@@ -209,6 +212,17 @@ async function bootstrap(): Promise<void> {
     }
   });
 
+  const agentTls = config.agentTlsPort
+    ? startAgentTls({
+        dataDir: config.dataDir,
+        listenPort: config.agentTlsListenPort,
+        publicPort: config.agentTlsPort,
+        onRequest: app,
+        onAgentUpgrade: (req, socket, head) =>
+          agentWss.handleUpgrade(req, socket, head, (ws) => agentWss.emit('connection', ws, req)),
+      })
+    : null;
+
   mockAgentSeeder.start();
   startRetentionJob();
   startAutoUpdateScheduler(readVersion());
@@ -227,6 +241,7 @@ async function bootstrap(): Promise<void> {
     mockAgentSeeder.stop();
     stopAgentMetricsPersistor();
     exportService.shutdown();
+    agentTls?.close();
     server.close(() => {
       closeDatabase();
       process.exit(0);

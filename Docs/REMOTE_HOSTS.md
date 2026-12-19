@@ -17,14 +17,25 @@ Agent internals and every environment variable are in
 ## Enroll a host
 
 1. On the hub: **Settings → Hosts → + Add host**. Type a label, hit
-   Generate. The modal shows the install command with the token
-   (`<host_id>.<secret>`) **once**, with a tab per platform.
-2. Run that command on the remote machine.
+   Generate. The modal shows the install command, with a tab per platform.
+2. Run that command on the remote machine within 15 minutes.
 
 The hub serves the install scripts itself. `--url` accepts `http://`,
-`https://`, `ws://` and `wss://`: the scripts convert as needed. If you only
-have a bare token (e.g. after a rotation), prefix it with `<host_id>.` from
-the hub UI.
+`https://`, `ws://` and `wss://`: the scripts convert as needed.
+
+The command carries a **one-time code** (`<host_id>.gpvc_...`), not the
+agent's token: the installer trades it for the token, which is never
+displayed. Code expired or already used, or agent to reinstall: **Rotate
+token** on the host's row gives a new command (it cuts the current agent
+off). Tokens of agents installed before v0.16 keep working.
+
+To write the config yourself (Docker Compose by hand, Ansible), trade the
+code with one request, it answers with the value of `AGENT_TOKEN`:
+
+```bash
+curl -fsS -X POST -H 'Authorization: Bearer <host_id>.<code>' \
+  http://<your-hub>:7510/api/agent-enroll
+```
 
 ## Linux (systemd)
 
@@ -33,7 +44,7 @@ The recommended install: no Docker needed on the remote machine.
 ```bash
 curl -fsSL http://<your-hub>:7510/install.sh | sudo bash -s -- \
   --url http://<your-hub>:7510 \
-  --token <host_id>.<secret>
+  --token <host_id>.<code>
 ```
 
 Works on Debian / Ubuntu / RHEL / Rocky / Alma / Fedora, x86_64 and arm64.
@@ -62,7 +73,7 @@ Windows 10 1709+ / 11, Node 22+. In an **elevated** PowerShell:
 ```powershell
 Set-ExecutionPolicy Bypass -Scope Process -Force
 $env:GPVR_HUB_URL = 'http://<your-hub>:7510'
-$env:GPVR_TOKEN   = '<host_id>.<secret>'
+$env:GPVR_TOKEN   = '<host_id>.<code>'
 iex (iwr "$env:GPVR_HUB_URL/install.ps1" -UseBasicParsing).Content
 ```
 
@@ -73,15 +84,23 @@ iex (iwr "$env:GPVR_HUB_URL/install.ps1" -UseBasicParsing).Content
 - The process list comes from the per-process PDH counters, filtered to
   processes holding 256+ MiB of VRAM or active on the GPU in the last 30
   seconds.
-- The installer registers a SYSTEM Scheduled Task that survives reboots
-  and supervises the agent. Logs: `C:\ProgramData\GpuViewR-Agent\agent.log`.
+- The installer registers a Scheduled Task that survives reboots and
+  supervises the agent. Logs (from an elevated PowerShell):
+  `C:\ProgramData\GpuViewR-Agent\agent.log`.
+- From v0.19 the agent runs as LOCAL SERVICE, an account with almost no
+  rights, instead of SYSTEM, and only its own task can read the token. An
+  agent already installed changes when you run the installer again (**Rotate
+  token** gives the command).
+- LOCAL SERVICE cannot read the command line of other users' processes: some
+  model names may be missing from the process list. Node.js must be installed
+  for all users. To run as SYSTEM as before, add `-AsSystem`.
 
 ## macOS (Apple Silicon)
 
 ```bash
 curl -fsSL http://<your-hub>:7510/install.mac.sh | bash -s -- \
   --url http://<your-hub>:7510 \
-  --token <host_id>.<secret>
+  --token <host_id>.<code>
 ```
 
 Requires Node 22+ (`brew install node@22`). The installer adds a sudoers
@@ -116,8 +135,11 @@ the same row pushes immediately.
 
 The hub pushes the new `agent.mjs` over the existing WebSocket when an
 agent reconnects with an older version, and on a periodic check (hourly by
-default, `AUTO_UPDATE_CHECK_INTERVAL_MS`). The bundle is checked against
-its SHA256 and swapped atomically, then the agent restarts:
+default, `AUTO_UPDATE_CHECK_INTERVAL_MS`). From v0.18 the agent installs a
+bundle only if it carries the project's release signature (Ed25519, public
+key built into the agent) and is not older than the running version: a
+compromised hub cannot push its own code. The bundle is then swapped
+atomically and the agent restarts:
 
 | Install | How the new version starts |
 |---|---|
@@ -126,8 +148,59 @@ its SHA256 and swapped atomically, then the agent restarts:
 | macOS | Swapped in place, `launchctl kickstart -k` restarts the LaunchAgent |
 | Docker | Not supported: the bundle lives in the read-only image. Use `docker compose pull && docker compose up -d` |
 
+**Hub built from source.** Only the official images carry the signature.
+Agents of a hub you build yourself refuse its updates: re-run the installer
+(`--upgrade` on Linux) after each hub update.
+
+**Refusing hub updates on a machine.** The toggle lives on the hub, so it
+only decides what the hub sends. To decide on the machine
+itself, install with `--no-hub-update` (`-NoHubUpdate` on Windows) or set
+`AGENT_HUB_UPDATES=0` in the agent's config: the agent then ignores every
+pushed bundle, and later installer runs keep the choice. Update it by
+re-running the installer (`--upgrade` on Linux). Docker agents always refuse.
+
 A cooldown (`AUTO_UPDATE_COOLDOWN_MS`, 5 minutes) prevents update loops.
 The toggle's tooltip shows the last check and last push per host.
 
 Auto-update replaces `agent.mjs` only, never the agent's config file. To
 change an agent's settings, re-run its installer.
+
+## Connection security
+
+- The agent sends its token in the `Authorization` header. Against a hub
+  older than v0.15 it falls back to the query string, where a reverse proxy
+  may log it: update the hub first.
+- `ws://` is not encrypted: anyone on the path can read the token or alter
+  the install script. Use `wss://`, through a reverse proxy with a
+  certificate or through the hub's own HTTPS port below.
+- Deleting a host, disabling it or rotating its token cuts the running agent
+  at once.
+
+### The hub's own HTTPS port
+
+For a hub reached by IP, without a domain or a certificate authority. Add to
+the `hub` service of your `docker-compose.yaml`, then `docker compose up -d`:
+
+```yaml
+    ports:
+      - "7511:3016"
+    environment:
+      AGENT_TLS_PORT: 7511
+```
+
+The hub makes a key and a certificate once, in `data/agent-tls/`. From then
+on, the commands shown by the UI (opened over `http://`) use this port and
+carry `--pin`, the SHA-256 of the hub's public key. The installer reads the
+hub's certificate over a connection checked with it, and the agent then trusts
+that certificate only.
+
+- **Moving an agent already installed (Linux)**: run the same command as an
+  upgrade, it keeps the host's identity:
+  `... | sudo bash -s -- --upgrade --url https://<your-hub>:7511 --pin '<pin>'`.
+  On Docker, set `HUB_URL=wss://<your-hub>:7511/agent` and `HUB_CERT` in `.env`
+  (with a compose file from v0.17). Its value is the answer of
+  `curl -fsSk --pinnedpubkey 'sha256//<pin>' https://<your-hub>:7511/agent-cert`. On Windows and macOS, use **Rotate token**.
+- **Back up `data/agent-tls/`**: a new key cuts every pinned agent off until it
+  is enrolled again.
+- Windows needs `curl.exe` (Windows 10 1803 or later). Pinning has not been
+  tested on real Windows and macOS machines yet.

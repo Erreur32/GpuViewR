@@ -9,6 +9,7 @@
 // stays zero-touch for mono-host installs (the FleetIndicator and
 // /fleet are hidden when there's only the 'local' host).
 
+import type { AgentTls } from '../lib/hubEndpoint';
 import { create } from 'zustand';
 import { api } from '../lib/api';
 import { pollWhileVisible } from '../lib/poll';
@@ -93,14 +94,18 @@ interface HostsState {
    *  to the local hub so single-host installs behave as before. */
   selectedHostId: string;
 
+  /** The hub's own HTTPS port for agents, null when closed. */
+  agentTls: AgentTls | null;
+
   refresh: () => Promise<void>;
   startPolling: () => () => void;
   setSelectedHost: (host_id: string) => void;
   applyStatusEvent: (host_id: string, status: HostStatus, last_seen: number | null) => void;
 
-  /** Admin enroll → returns the one-shot token. */
-  enroll: (label: string) => Promise<{ host: HostRecord; token: string }>;
+  /** Admin enroll → returns the one-time code, `<host_id>.<code>`. */
+  enroll: (label: string) => Promise<{ host: HostRecord; code: string }>;
   rename: (id: string, label: string) => Promise<void>;
+  /** Cuts the agent off, returns a one-time code to enroll it again. */
   rotateToken: (id: string) => Promise<string>;
   remove: (id: string) => Promise<void>;
   setAutoUpdate: (id: string, enabled: boolean) => Promise<void>;
@@ -130,6 +135,7 @@ interface HostsState {
 
 export const useHostsStore = create<HostsState>((set, get) => ({
   hosts: [],
+  agentTls: null,
   loading: false,
   hydrated: false,
   error: null,
@@ -139,13 +145,13 @@ export const useHostsStore = create<HostsState>((set, get) => ({
   refresh: async () => {
     set({ loading: true, error: null });
     try {
-      const r = await api<{ hosts: HostRecord[]; now?: number }>('/hosts');
+      const r = await api<{ hosts: HostRecord[]; now?: number; agent_tls?: AgentTls | null }>('/hosts');
       // `now` is absent on a pre-v0.8.23 hub (or the demo mock): keep
       // whatever offset we had rather than snapping back to 0.
       const clockOffsetS = typeof r.now === 'number'
         ? r.now - Math.floor(Date.now() / 1000)
         : get().clockOffsetS;
-      set({ hosts: r.hosts, clockOffsetS, loading: false, hydrated: true });
+      set({ hosts: r.hosts, agentTls: r.agent_tls ?? null, clockOffsetS, loading: false, hydrated: true });
     } catch (err) {
       // Flip hydrated on failure too: a broken /api/hosts shouldn't trap
       // routes that gate on hosts.length in a perpetual loading state.
@@ -168,7 +174,7 @@ export const useHostsStore = create<HostsState>((set, get) => ({
     })),
 
   enroll: async (label) => {
-    const r = await api<{ host: HostRecord; token: string }>('/hosts', {
+    const r = await api<{ host: HostRecord; code: string }>('/hosts', {
       method: 'POST',
       body: JSON.stringify({ label }),
     });
@@ -209,8 +215,8 @@ export const useHostsStore = create<HostsState>((set, get) => ({
   },
 
   rotateToken: async (id) => {
-    const r = await api<{ token: string }>(`/hosts/${id}/rotate-token`, { method: 'POST' });
-    return r.token;
+    const r = await api<{ code: string }>(`/hosts/${id}/rotate-token`, { method: 'POST' });
+    return r.code;
   },
 
   forceUpdate: async (id) => {

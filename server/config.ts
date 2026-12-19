@@ -24,6 +24,11 @@ export const config = {
   // signing — rotating JWT_SECRET (an auth concern) then no longer
   // makes previously-encrypted exporter secrets undecryptable.
   encryptionKey: process.env.ENCRYPTION_KEY || '',
+  // HTTPS port for agents, with the hub's own pinned certificate (see
+  // services/agentTls.ts). 0 = off. The first is the port agents connect
+  // to, the second the one bound here: they differ behind a Docker mapping.
+  agentTlsPort: Number.parseInt(process.env.AGENT_TLS_PORT || '0', 10) || 0,
+  agentTlsListenPort: Number.parseInt(process.env.AGENT_TLS_LISTEN_PORT || '3016', 10),
   retentionDays: Number.parseInt(process.env.RETENTION_DAYS || '7', 10),
   dataDir: process.env.DATA_DIR || './data',
   nodeEnv: process.env.NODE_ENV || 'development',

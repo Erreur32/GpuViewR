@@ -13,13 +13,16 @@
 #
 # Flags:
 #   --url URL          hub URL (http(s):// — script flips to ws(s):// for the agent)
-#   --token TOKEN      one-shot enrollment token of the form `host_id.secret`
+#   --token TOKEN      `host_id.code` from the hub UI (one-time code, 15 minutes)
+#   --pin PIN          public key of the hub (base64 SHA-256), for its own HTTPS port
 #   --interval MS      collector tick in ms (default 1000)
 #   --features LIST    CSV of gpu,system,temps,processes (default all)
 #   --uninstall        stop the service, remove the systemd unit + env + binary
 #   --force            skip the cross-mode guard (Docker agent already on this host)
 #   --no-ptrace        don't grant CAP_SYS_PTRACE (AMD: GPU processes owned by
 #                      other users, e.g. root containers, won't be listed)
+#   --no-hub-update    refuse the agent updates pushed by the hub (update with
+#                      --upgrade instead); kept by later runs
 #   --upgrade          refresh an existing install (bundle + systemd unit) from
 #                      its /etc/gpuviewr-agent.env, no token needed
 #
@@ -30,11 +33,13 @@ set -euo pipefail
 
 HUB_URL=""
 TOKEN=""
+PIN=""
 INTERVAL_MS=1000
 FEATURES="gpu,system,temps,processes"
 UNINSTALL=0
 FORCE=0
 PTRACE=1
+HUB_UPDATES=1
 UPGRADE=0
 
 SERVICE_USER="gpuviewr-agent"
@@ -57,13 +62,15 @@ while [[ $# -gt 0 ]]; do
   case "$1" in
     --url)        HUB_URL="$2"; shift 2 ;;
     --token)      TOKEN="$2"; shift 2 ;;
+    --pin)        PIN="$2"; shift 2 ;;
     --interval)   INTERVAL_MS="$2"; shift 2 ;;
     --features)   FEATURES="$2"; shift 2 ;;
     --uninstall)  UNINSTALL=1; shift ;;
     --force)      FORCE=1; shift ;;
     --no-ptrace)  PTRACE=0; shift ;;
+    --no-hub-update) HUB_UPDATES=0; shift ;;
     --upgrade)    UPGRADE=1; shift ;;
-    -h|--help)    sed -n '2,26p' "$0" | sed 's/^# //; s/^#//'; exit 0 ;;
+    -h|--help)    sed -n '2,29p' "$0" | sed 's/^# //; s/^#//'; exit 0 ;;
     *)            die "Unknown flag: $1" ;;
   esac
 done
@@ -107,6 +114,7 @@ if [[ $UPGRADE -eq 1 ]]; then
   if [[ -z "$HUB_URL" ]]; then
     HUB_URL="$(env_get HUB_URL)"
     HUB_URL="${HUB_URL%/agent}"
+    PIN="${PIN:-$(env_get HUB_PIN)}"
   fi
   [[ -n "$HUB_URL" ]] || die "--upgrade: HUB_URL missing from ${ENV_FILE}, pass --url."
   INTERVAL_MS="$(env_get TICK_MS)"; INTERVAL_MS="${INTERVAL_MS:-1000}"
@@ -115,6 +123,8 @@ if [[ $UPGRADE -eq 1 ]]; then
   [[ "$(env_get GPUVIEWR_NO_PTRACE)" != "1" ]] || PTRACE=0
 fi
 LOG_LEVEL_VALUE="$(env_get LOG_LEVEL)"; LOG_LEVEL_VALUE="${LOG_LEVEL_VALUE:-info}"
+# A machine that refuses hub updates keeps refusing them.
+[[ "$(env_get AGENT_HUB_UPDATES)" != "0" ]] || HUB_UPDATES=0
 
 # ──────────────────────────────────────────────────────────────────────
 # Validate required flags (fresh install)
@@ -262,12 +272,37 @@ install -d -m 0755 -o "$SERVICE_USER" -g "$SERVICE_USER" "$INSTALL_DIR"
 HTTP_URL="${HUB_URL/#ws:/http:}"
 HTTP_URL="${HTTP_URL/#wss:/https:}"
 
+# With --pin, the hub is recognized by its public key instead of a
+# certificate authority: -k only skips the CA check, the pin still applies.
+CURL=(curl -fsSL)
+PIN_HINT=""
+HUB_CERT=""
+if [[ -n "$PIN" ]]; then
+  [[ "$PIN" =~ ^[A-Za-z0-9+/]{43}=$ ]] || die "Invalid --pin: copy the whole command from the hub UI."
+  [[ "$HTTP_URL" == https://* ]] || die "--pin needs an https:// hub URL."
+  CURL+=(-k --pinnedpubkey "sha256//${PIN}")
+  PIN_HINT="-k --pinnedpubkey 'sha256//${PIN}' "
+  # Checked against the pin by curl; from now on the agent trusts only this.
+  HUB_CERT="$("${CURL[@]}" "${HTTP_URL%/}/agent-cert")" || die "Can't read the hub's certificate (curl error 90 = wrong key)."
+  [[ "$HUB_CERT" =~ ^[A-Za-z0-9+/]+=*$ ]] || die "Unexpected answer from ${HTTP_URL%/}/agent-cert."
+fi
+
 # Download bundle from the hub (the hub serves /agent.mjs)
 # ──────────────────────────────────────────────────────────────────────
 say "Downloading agent bundle from ${HTTP_URL%/}/agent.mjs..."
-curl -fsSL --retry 3 -o "$BIN_PATH" "${HTTP_URL%/}/agent.mjs"
+"${CURL[@]}" --retry 3 -o "$BIN_PATH" "${HTTP_URL%/}/agent.mjs"
 chmod 0644 "$BIN_PATH"
 chown "$SERVICE_USER:$SERVICE_USER" "$BIN_PATH"
+
+# A one-time code (gpvc_...) from the hub UI is traded for the agent's own
+# token. Done late, so a failed preflight doesn't use the code up. Passed on
+# stdin: command lines are visible to every user of the machine.
+if [[ "$SECRET" == gpvc_* ]]; then
+  SECRET="$(printf 'Authorization: Bearer %s.%s\n' "$HOST_ID" "$SECRET" \
+    | "${CURL[@]}" -X POST -H @- "${HTTP_URL%/}/api/agent-enroll")" \
+    || die "The hub refused the enrollment code: it works once and for 15 minutes. Get a new one in Settings > Hosts > Rotate token."
+  [[ "$SECRET" == gpvr_* ]] || die "Unexpected answer from ${HTTP_URL%/}/api/agent-enroll."
+fi
 
 # ──────────────────────────────────────────────────────────────────────
 # Env file (chmod 600, root-owned, agent reads via systemd EnvironmentFile)
@@ -279,7 +314,7 @@ WS_URL="${WS_URL/#https:/wss:}"
 umask 077
 # Keep variables the operator added by hand (OLLAMA_MANIFESTS_DIR,
 # LOG_LEVEL=debug, ...): a re-run rewrites the managed keys only.
-MANAGED_KEYS='^(HUB_URL|HOST_ID|AGENT_TOKEN|TICK_MS|FEATURES|LOG_LEVEL|GPU_VENDOR|ROCM_SMI_PATH|GPUVIEWR_NO_PTRACE)='
+MANAGED_KEYS='^(HUB_URL|HUB_PIN|HUB_CERT|HOST_ID|AGENT_TOKEN|TICK_MS|FEATURES|LOG_LEVEL|GPU_VENDOR|ROCM_SMI_PATH|GPUVIEWR_NO_PTRACE|AGENT_HUB_UPDATES)='
 EXTRA_ENV=""
 if [[ -f "$ENV_FILE" ]]; then
   EXTRA_ENV="$(grep -Ev "$MANAGED_KEYS" "$ENV_FILE" | grep -E '^[A-Za-z_][A-Za-z0-9_]*=' || true)"
@@ -292,8 +327,11 @@ TICK_MS=${INTERVAL_MS}
 FEATURES=${FEATURES}
 LOG_LEVEL=${LOG_LEVEL_VALUE}
 EOF
+# HUB_CERT is for the agent, HUB_PIN for a later --upgrade.
+[[ -z "$PIN" ]] || printf 'HUB_PIN=%s\nHUB_CERT=%s\n' "$PIN" "$HUB_CERT" >> "$ENV_FILE"
 # Remembered so a later --upgrade doesn't grant what was declined.
 [[ $PTRACE -eq 1 ]] || echo "GPUVIEWR_NO_PTRACE=1" >> "$ENV_FILE"
+[[ $HUB_UPDATES -eq 1 ]] || echo "AGENT_HUB_UPDATES=0" >> "$ENV_FILE"
 # Pin the vendor + smi path we already detected above instead of letting
 # the agent re-probe on its own: 'rocm-smi' often only resolves via the
 # absolute /opt/rocm/bin path (not on $PATH for a systemd service's
@@ -401,7 +439,7 @@ say "Watch the agent connect:"
 say "  journalctl -u gpuviewr-agent -f"
 say ""
 say "To refresh this install later (bundle + unit, no token):"
-say "  curl -fsSL ${HTTP_URL%/}/install.sh | sudo bash -s -- --upgrade"
+say "  curl -fsSL ${PIN_HINT}${HTTP_URL%/}/install.sh | sudo bash -s -- --upgrade"
 say ""
 say "To uninstall later:"
-say "  curl -fsSL ${HTTP_URL%/}/install.sh | sudo bash -s -- --uninstall"
+say "  curl -fsSL ${PIN_HINT}${HTTP_URL%/}/install.sh | sudo bash -s -- --uninstall"

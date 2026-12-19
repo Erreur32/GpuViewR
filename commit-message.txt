@@ -1,5 +1,6 @@
-release: v0.14.4 security fixes (Node 22.24.0, tar-fs, glob)
+release: v0.19.0 Windows agent without SYSTEM rights
 
-- Docker: node:22-trixie-slim digest with Node 22.24.0 for hub and agent (13 Snyk Container highs)
-- tar-fs 2.1.6 via better-sqlite3 (Snyk symlink traversal, high)
-- npm override: glob 14.0.9 / minimatch 11.0.12 under workbox-build (Dependabot #66, #71, #75)
+- windows installer: the agent runs as LOCAL SERVICE, its files are only
+  open to its own task (SID), -AsSystem keeps the previous behaviour
+- windows installer: waits for the agent to reach the hub
+- ci: end-to-end test of the installer on a Windows runner

@@ -6,15 +6,13 @@
 // silences SonarCloud's duplicated-lines threshold on these
 // settings files).
 //
-// The token shape that lands here is always the `host_id.secret`
-// composite — the backend has emitted it that way since v0.6.4 for
-// both the enrollment and rotate-token responses. The install.sh /
-// install-agent.sh / install.ps1 scripts all parse the composite
-// back into HOST_ID + AGENT_TOKEN on the receiving side.
+// What lands here is `<host_id>.<one-time code>`: the install scripts
+// trade the code for the agent's token (POST /api/agent-enroll).
 
 import { Terminal, Container, Monitor } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import Icon from '../ui/icons/IconRegistry';
+import { curlScript, windowsScript, type HubEndpoint } from '../../lib/hubEndpoint';
 
 export type InstallMode = 'curl' | 'docker' | 'windows' | 'macos';
 
@@ -25,17 +23,15 @@ export interface InstallCommandSet {
   macos: string;
 }
 
-/** Generate the four install one-liners for a `host_id.secret`
- *  composite token + a hub HTTP base URL (e.g.
- *  `http://192.168.32.210:7510`). Multi-line PowerShell snippet for
- *  Windows since `iex` can't forward args; the others are POSIX
- *  shell one-liners with backslash continuations for readability. */
-export function buildInstallCommands(hubHttp: string, token: string): InstallCommandSet {
+/** The four install commands for a `<host_id>.<code>`. */
+export function buildInstallCommands(hub: HubEndpoint, code: string): InstallCommandSet {
+  const pin = hub.pin ? ` \\\n  --pin '${hub.pin}'` : '';
+  const psPin = hub.pin ? ` -Pin '${hub.pin}'` : '';
   return {
-    curl: `curl -fsSL ${hubHttp}/install.sh | sudo bash -s -- \\\n  --url ${hubHttp} \\\n  --token ${token}`,
-    docker: `curl -fsSL ${hubHttp}/install-agent.sh | bash -s -- \\\n  --hub ${hubHttp} \\\n  --token ${token}`,
-    windows: `Set-ExecutionPolicy Bypass -Scope Process -Force\n$env:GPVR_HUB_URL = '${hubHttp}'\n$env:GPVR_TOKEN   = '${token}'\niex (iwr "$env:GPVR_HUB_URL/install.ps1" -UseBasicParsing).Content`,
-    macos: `curl -fsSL ${hubHttp}/install.mac.sh | bash -s -- \\\n  --url ${hubHttp} \\\n  --token ${token}`,
+    curl: `${curlScript(hub, 'install.sh')} | sudo bash -s -- \\\n  --url ${hub.url}${pin} \\\n  --token ${code}`,
+    docker: `${curlScript(hub, 'install-agent.sh')} | bash -s -- \\\n  --hub ${hub.url}${pin} \\\n  --token ${code}`,
+    windows: windowsScript(hub, `-Url '${hub.url}'${psPin} -Token '${code}'`),
+    macos: `${curlScript(hub, 'install.mac.sh')} | bash -s -- \\\n  --url ${hub.url}${pin} \\\n  --token ${code}`,
   };
 }
 

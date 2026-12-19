@@ -5,6 +5,71 @@ All notable changes to GpuViewR are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.19.0] - 2026-12-19
+
+### Security
+
+- **The Windows agent no longer runs as SYSTEM.** New installs use LOCAL SERVICE, an account with almost no rights. Only the agent's own task can read its token, and it can't change its launcher or its configuration. Agents already installed change when the installer is run again.
+
+### Changed
+
+- **Windows**: the agent can't read the command line of other users' processes any more, so some model names may be missing from the process list. `-AsSystem` keeps the previous behaviour. Node.js must be installed for all users.
+- **Windows installer**: waits for the agent to reach the hub and says so.
+
+### Added
+
+- The Windows installer is tested on a real Windows machine in CI: install, permissions, staged update, HTTPS with a pin, uninstall.
+
+## [0.18.1] - 2026-12-19
+
+### Fixed
+
+- **Release: the v0.18.0 hub image was never published.** The signing key reached the build cut into lines, the signature failed and the build stopped. v0.18.1 is the first hub that signs its agent updates.
+- **Windows installer**: the command shown in the UI failed on Windows PowerShell 5.1 with syntax errors, because the downloaded script contained non-ASCII characters.
+- **Windows installer with `-Pin`**: the hub refused the enrollment code.
+
+## [0.18.0] - 2026-12-19
+
+### Security
+
+- **Agent updates are signed.** Official hub images carry an Ed25519 signature of the agent bundle, made in the release pipeline. From this version an agent refuses a pushed bundle that is unsigned, modified, signed by another key or older than itself, so a compromised hub can no longer run its own code on the fleet. Until now the checksum travelled with the code and proved nothing.
+
+### Changed
+
+- **Hubs built from source** cannot push updates to agents from v0.18 on: re-run the installer (`--upgrade` on Linux) instead.
+
+## [0.17.0] - 2026-12-19
+
+### Security
+
+- **HTTPS between agents and the hub without a domain name.** The hub can open its own HTTPS port for agents (`AGENT_TLS_PORT`, 7511 in the new `docker-compose.yaml`) with a certificate it makes itself. The install commands then carry the fingerprint of its key: installers and agents talk to that hub only, and nobody on the network can read the traffic, pose as the hub or alter the installer. The port serves the install scripts, the enrollment and the agent connection, nothing else.
+- Existing installs are unchanged until the port is added to their compose file. The update command shown for a Linux agent then also moves it to HTTPS. See Docs/REMOTE_HOSTS.md, "Connection security".
+
+### Fixed
+
+- Agent: `parseHubTargets` read the process environment instead of the one it was given (tests only).
+
+## [0.16.0] - 2026-12-19
+
+### Security
+
+- **One-time enrollment codes**: the install command from **Add host** or **Rotate token** now carries a code valid 15 minutes and usable once, instead of the agent's permanent token. The installer trades it for the token, which is no longer displayed, copied around or left in a shell history. Agents already installed are not affected.
+
+### Changed
+
+- `POST /api/hosts` and `POST /api/hosts/:id/rotate-token` return `{ code, expires_at }` instead of `{ token }`. Custom installers trade the code at `POST /api/agent-enroll` (see Docs/REMOTE_HOSTS.md).
+
+## [0.15.0] - 2026-12-19
+
+### Security
+
+- **Hub crash by an unauthenticated frame**: a malformed WebSocket frame sent to `/agent` before authentication stopped the hub process. Any client able to reach the hub could do it. Updating is recommended.
+- **Deleting a host or rotating its token now cuts the running agent at once.** Until now only disabling it did; the open connection kept working with the old token.
+- **Agent token sent in the `Authorization` header** instead of the URL, where a reverse proxy could log it. Older agents still work; a new agent falls back to the URL only against an older hub.
+- **Limits on `/agent`**: frames capped at 1 MiB (was 100 MiB, also before authentication), at most 50 credential checks at a time, 30 wrong tokens per caller, host and minute.
+- **A machine can refuse agent updates from the hub**: installer flag `--no-hub-update` (`-NoHubUpdate` on Windows) or `AGENT_HUB_UPDATES=0`. The existing auto-update toggle lives on the hub and cannot protect against a compromised hub. Default unchanged; Docker agents now always refuse.
+- Host ids sent by rejected agents are cleaned before reaching the logs and the API.
+
 ## [0.14.4] - 2026-12-11
 
 ### Security

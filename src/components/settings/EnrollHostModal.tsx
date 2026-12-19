@@ -4,6 +4,7 @@ import { useHostsStore } from '../../store/hostsStore';
 import { notify } from '../../store/toastStore';
 import { copyText } from '../../lib/clipboard';
 import { focusOnMount } from '../../lib/focus';
+import { hubEndpoint } from '../../lib/hubEndpoint';
 import { ModalShell, WarningBanner, CopyValueBlock } from './_modalParts';
 import {
   buildInstallCommands,
@@ -15,14 +16,11 @@ import {
 type Props = Readonly<{ onClose: () => void }>;
 type Stage = 'form' | 'token';
 
-// Returned by POST /api/hosts — copied locally because the modal owns
-// the lifecycle (the store keeps only the hash post-enroll, so we hold
-// the plaintext only as long as the modal is open).
+// Built from POST /api/hosts. The one-time code only lives in this modal.
 interface EnrollResult {
   hostId: string;
-  token: string;
-  hubHttp: string;
-  hubWs: string;
+  /** `<host_id>.<code>` */
+  code: string;
 }
 
 // IP literals + 'localhost' default to plain http/ws (no TLS expected
@@ -45,6 +43,7 @@ function defaultUseTls(host: string): boolean {
 export default function EnrollHostModal({ onClose }: Props) {
   const { t } = useTranslation();
   const enroll = useHostsStore((s) => s.enroll);
+  const agentTls = useHostsStore((s) => s.agentTls);
   const [stage, setStage] = useState<Stage>('form');
   const [label, setLabel] = useState('');
   const [result, setResult] = useState<EnrollResult | null>(null);
@@ -62,12 +61,7 @@ export default function EnrollHostModal({ onClose }: Props) {
     setSubmitting(true);
     try {
       const r = await enroll(label.trim());
-      const host = globalThis.location.host;
-      const httpProto = useTls ? 'https' : 'http';
-      const wsProto = useTls ? 'wss' : 'ws';
-      const hubHttp = `${httpProto}://${host}`;
-      const hubWs = `${wsProto}://${host}/agent`;
-      setResult({ hostId: r.host.id, token: r.token, hubHttp, hubWs });
+      setResult({ hostId: r.host.id, code: r.code });
       setStage('token');
     } catch (err) {
       notify('error', t('hosts.enroll_failed'), (err as Error).message);
@@ -75,21 +69,6 @@ export default function EnrollHostModal({ onClose }: Props) {
       setSubmitting(false);
     }
   };
-
-  // Recompute URLs when the user toggles TLS post-enrollment too —
-  // the token block stays the same, only the URLs in the recipes change.
-  useEffect(() => {
-    if (!result) return;
-    const host = globalThis.location.host;
-    const httpProto = useTls ? 'https' : 'http';
-    const wsProto = useTls ? 'wss' : 'ws';
-    setResult((prev) => prev && ({
-      ...prev,
-      hubHttp: `${httpProto}://${host}`,
-      hubWs: `${wsProto}://${host}/agent`,
-    }));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [useTls]);
 
   const copy = async (text: string, kind: 'id' | 'token' | 'cmd') => {
     const ok = await copyText(text);
@@ -108,10 +87,11 @@ export default function EnrollHostModal({ onClose }: Props) {
   }, [onClose]);
 
   // Four install one-liners (Linux bash, Docker, Windows PowerShell,
-  // macOS bash), pre-filled with the composite "host_id.secret"
-  // token. Shared with RotateTokenModal — see _installCommands.tsx.
+  // macOS bash), pre-filled with the one-time code. Shared
+  // with RotateTokenModal, see _installCommands.tsx.
+  const hub = hubEndpoint(agentTls, globalThis.location, useTls);
   const cmdByMode = result
-    ? buildInstallCommands(result.hubHttp, `${result.hostId}.${result.token}`)
+    ? buildInstallCommands(hub, result.code)
     : { curl: '', docker: '', windows: '', macos: '' };
   const hintKeyByMode: Record<InstallMode, string> = {
     curl: 'hosts.install_curl_hint',
@@ -174,9 +154,9 @@ export default function EnrollHostModal({ onClose }: Props) {
           />
 
           <CopyValueBlock
-            label={t('hosts.agent_token')}
-            value={result.token}
-            onCopy={() => copy(result.token, 'token')}
+            label={t('hosts.enroll_code')}
+            value={result.code}
+            onCopy={() => copy(result.code, 'token')}
             copied={copied === 'token'}
             sensitive
           />

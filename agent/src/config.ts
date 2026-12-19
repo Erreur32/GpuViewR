@@ -3,6 +3,8 @@
 // tourne, soit il tourne pas"). Optional vars get sensible defaults.
 
 import { existsSync } from "node:fs";
+import type { ConnectionOptions } from "node:tls";
+import { hubCertTlsOptions } from "./hubCert.js";
 
 export interface AgentFeatures {
   gpu: boolean;
@@ -27,6 +29,9 @@ export interface HubTarget {
   url: string;
   hostId: string;
   token: string;
+  /** TLS options trusting the hub's own certificate (HUB_CERT) and nothing
+   *  else. Null = the usual certificate authorities. */
+  tls: ConnectionOptions | null;
 }
 
 export interface AgentConfig {
@@ -45,6 +50,8 @@ export interface AgentConfig {
   hostProc: string;
   reconnectMaxMs: number;
   tlsInsecure: boolean;
+  /** false = this machine refuses the bundles pushed by the hub. */
+  hubUpdates: boolean;
   mockGpu: boolean;
 }
 
@@ -98,8 +105,8 @@ export function resolveNvidiaSmiPath(
   return exists(WINDOWS_NVSMI) ? WINDOWS_NVSMI : "nvidia-smi.exe";
 }
 
-function requiredEnv(name: string): string {
-  const v = process.env[name];
+function requiredEnv(name: string, env: NodeJS.ProcessEnv): string {
+  const v = env[name];
   if (!v || v.trim() === "") {
     process.stderr.write(`[FATAL] Missing required env var: ${name}\n`);
     process.exit(1);
@@ -185,11 +192,24 @@ function validateHubUrl(url: string): void {
   }
 }
 
+function parseHubCert(raw: string | undefined, url: string): ConnectionOptions | null {
+  const cert = raw?.trim();
+  if (!cert) return null;
+  try {
+    if (!url.startsWith("wss:")) throw new Error("it needs a wss:// hub URL");
+    return hubCertTlsOptions(cert);
+  } catch (err) {
+    process.stderr.write(`[FATAL] Invalid HUB_CERT: ${(err as Error).message}\n`);
+    process.exit(1);
+  }
+}
+
 /** Parse hub targets from env. Two shapes:
  *
  *  - Multi-hub (v0.5+): HUB_URLS, HOST_IDS, AGENT_TOKENS as
  *    comma-separated lists, parallel arrays, same length.
  *  - Single-hub (backward-compat): HUB_URL + HOST_ID + AGENT_TOKEN.
+ *  HUB_CERTS (same order, entries may be empty) / HUB_CERT are optional.
  *
  *  At least one of the two MUST be configured or the agent exits.
  *  Mixed config (both shapes present) is rejected to avoid ambiguity.
@@ -230,18 +250,24 @@ export function parseHubTargets(
       );
       process.exit(1);
     }
+    const certs = env.HUB_CERTS?.trim() ? env.HUB_CERTS.split(",") : [];
+    if (certs.length > 0 && certs.length !== urls.length) {
+      process.stderr.write(`[FATAL] HUB_CERTS must have one entry per hub, possibly empty (got ${certs.length}/${urls.length}).\n`);
+      process.exit(1);
+    }
     for (const url of urls) validateHubUrl(url);
-    return urls.map((url, i) => ({ url, hostId: ids[i], token: tokens[i] }));
+    return urls.map((url, i) => ({ url, hostId: ids[i], token: tokens[i], tls: parseHubCert(certs[i], url) }));
   }
 
   // Single-hub fallback.
-  const url = requiredEnv("HUB_URL");
+  const url = requiredEnv("HUB_URL", env);
   validateHubUrl(url);
   return [
     {
       url,
-      hostId: requiredEnv("HOST_ID"),
-      token: requiredEnv("AGENT_TOKEN"),
+      hostId: requiredEnv("HOST_ID", env),
+      token: requiredEnv("AGENT_TOKEN", env),
+      tls: parseHubCert(env.HUB_CERT, url),
     },
   ];
 }
@@ -279,6 +305,7 @@ export function loadConfig(): AgentConfig {
     hostProc: resolveHostProc(process.env.HOST_PROC, process.platform),
     reconnectMaxMs: parseInt10("RECONNECT_MAX_MS", 30_000),
     tlsInsecure: parseBool("TLS_INSECURE", false),
+    hubUpdates: parseBool("AGENT_HUB_UPDATES", true),
     mockGpu: parseBool("MOCK_GPU", false),
   };
 }
