@@ -413,6 +413,7 @@ All settings are read from the `.env` next to `docker-compose.yaml`
 | `LOCAL_AGENT_BOOTSTRAP` | _generated_ | Shared secret between the hub and the local sidecar agent. Leave empty to disable the sidecar (aggregator-only mode). |
 | `COMPOSE_PROFILES` | _set by install.sh_ | `nvidia` / `amd` / empty. Picks the local sidecar's vendor. |
 | `DASHBOARD_PORT` | `7510` | Host port mapped to the container's `3015`. |
+| `AGENT_TLS_PORT` | off | Port of the hub's own HTTPS for agents, mapped to the container's `3016` (`7511` in `docker-compose.yaml`). See [Remote hosts](REMOTE_HOSTS.md#the-hubs-own-https-port). |
 | `HOST_IP` | _auto_ | LAN IP shown in the boot banner. |
 | `HUB_HOSTNAME` | _auto_ | Name shown in the UI for the local host. Wins over `/etc/hostname` detection. |
 | `TZ` | `Europe/Paris` | Container timezone. |

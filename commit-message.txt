@@ -1,6 +1,7 @@
-release: v0.16.0 one-time enrollment codes
+release: v0.17.0 pinned HTTPS between agents and the hub
 
-- install commands carry a code valid 15 minutes and usable once, traded by
-  the installer for the agent's token (POST /api/agent-enroll)
-- rotating a token cuts the agent off and returns a new code
-- installed agents keep their token
+- hub: optional HTTPS port for agents (AGENT_TLS_PORT) with its own
+  certificate, limited to install scripts, enrollment and /agent
+- agent and installers: --pin / HUB_PIN, the hub is trusted by its key only
+- ui: install, upgrade and uninstall commands use that port when it is open
+- agent: parseHubTargets honours the environment it is given

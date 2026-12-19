@@ -1,6 +1,8 @@
 import { useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { TriangleAlert, ClipboardCopy, Check } from 'lucide-react';
+import { useHostsStore } from '../../store/hostsStore';
+import { hubEndpoint, systemdUpgrade } from '../../lib/hubEndpoint';
 
 /** Why the agent couldn't name a model (agent/src/collectors/llmClassifier.ts LLMHint). */
 export const LLM_HINTS = ['ollama_manifests', 'blob', 'no_model'] as const;
@@ -17,13 +19,6 @@ export interface HiddenProcesses {
 }
 
 const DOCS_URL = 'https://github.com/Erreur32/GpuViewR/blob/main/Docs/INSTALL.md#hidden-gpu-processes-and-model-names';
-
-/** Refreshes an installed systemd agent (bundle + unit, which grants
- *  CAP_SYS_PTRACE) from its existing env file, no token needed. */
-function systemdUpgradeCmd(): string {
-  const hub = typeof globalThis.window === 'object' ? globalThis.location.origin : '<hub-url>';
-  return `curl -fsSL ${hub}/install.sh | sudo bash -s -- --upgrade`;
-}
 
 const DOCKER_PTRACE_SNIPPET = 'cap_add:\n  - SYS_PTRACE';
 
@@ -69,6 +64,13 @@ function CommandBlock({ text }: Readonly<{ text: string }>) {
       </button>
     </div>
   );
+}
+
+/** Refreshes an installed systemd agent (bundle + unit, which grants
+ *  CAP_SYS_PTRACE) from its existing env file. */
+function SystemdUpgradeCommand() {
+  const agentTls = useHostsStore((s) => s.agentTls);
+  return <CommandBlock text={systemdUpgrade(hubEndpoint(agentTls))} />;
 }
 
 function DocsLink() {
@@ -124,7 +126,7 @@ function HiddenFix({ hidden }: Readonly<{ hidden: HiddenProcesses }>) {
     return (
       <>
         <p>{t('dashboard.hidden_fix_systemd')}</p>
-        <CommandBlock text={systemdUpgradeCmd()} />
+        <SystemdUpgradeCommand />
       </>
     );
   }
@@ -182,7 +184,7 @@ export function LlmHintPanel({ hint }: Readonly<{ hint: LlmHint }>) {
       {hint === 'ollama_manifests' ? (
         <>
           <p>{t('dashboard.llm_fix_ollama_systemd')}</p>
-          <CommandBlock text={systemdUpgradeCmd()} />
+          <SystemdUpgradeCommand />
           <p>{t('dashboard.llm_fix_ollama_systemd_env')}</p>
           <CommandBlock text={SYSTEMD_OLLAMA_ENV} />
           <p>{t('dashboard.llm_fix_ollama_docker')}</p>

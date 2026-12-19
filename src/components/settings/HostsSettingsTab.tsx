@@ -25,6 +25,7 @@ import { pollWhileVisible } from '../../lib/poll';
 import StatusPill from '../fleet/StatusPill';
 import EnrollHostModal from './EnrollHostModal';
 import { ModalShell, WarningBanner, CopyValueBlock } from './_modalParts';
+import { curlScript, hubEndpoint, pinFlags, systemdUpgrade, windowsScript, type HubEndpoint } from '../../lib/hubEndpoint';
 import {
   buildInstallCommands,
   defaultModeFor,
@@ -496,25 +497,28 @@ function VersionCell({
  *  copied as a sensible default. Running the bare-metal recipe on a
  *  Docker host creates a "double agent" install — that's exactly
  *  what this per-host selection avoids. */
-function pickUpdateCmd(installMode: AgentInstallMode | null, hubOrigin: string): {
+function pickUpdateCmd(installMode: AgentInstallMode | null, hub: HubEndpoint): {
   primary: string;
   /** Non-null when we are guessing — UI shows both recipes in the tooltip. */
   secondary: string | null;
 } {
   // --upgrade refreshes the bundle and the systemd unit from the host's
   // existing env file (no token), so unit changes reach old installs too.
-  const systemdCmd = `curl -fsSL ${hubOrigin}/install.sh | sudo bash -s -- --upgrade`;
+  const systemdCmd = systemdUpgrade(hub);
   const dockerCmd = 'cd ~/gpuviewr-agent-* && docker compose pull && docker compose up -d';
   // Windows: hub-pushed auto-update is the path of least friction (the
   // launcher.ps1 supervisor swaps agent.mjs.pending → agent.mjs on the
   // next iteration). If the admin doesn't have auto_update on, the
   // copy-paste form is to re-run the install.ps1 one-liner from the
   // Add Host modal, which re-downloads the bundle.
-  const windowsCmd = String.raw`iwr ${hubOrigin}/agent.mjs -OutFile $env:ProgramData\GpuViewR-Agent\agent.mjs.pending -UseBasicParsing`;
+  const pending = String.raw`$env:ProgramData\GpuViewR-Agent\agent.mjs.pending`;
+  const windowsCmd = hub.pin
+    ? `curl.exe -fsS ${pinFlags(hub)}-o "${pending}" ${hub.url}/agent.mjs`
+    : `iwr ${hub.url}/agent.mjs -OutFile ${pending} -UseBasicParsing`;
   // macOS: re-download the bundle into the LaunchAgent's install dir,
   // then kick the LaunchAgent so it picks up the new agent.mjs
   // immediately instead of waiting for the next KeepAlive respawn.
-  const macosCmd = `curl -fsSL ${hubOrigin}/agent.mjs -o "$HOME/Library/Application Support/GpuViewR-Agent/agent.mjs" && launchctl kickstart -k gui/$(id -u)/com.gpuviewr.agent`;
+  const macosCmd = `${curlScript(hub, 'agent.mjs')} -o "$HOME/Library/Application Support/GpuViewR-Agent/agent.mjs" && launchctl kickstart -k gui/$(id -u)/com.gpuviewr.agent`;
   if (installMode === 'systemd') return { primary: systemdCmd, secondary: null };
   if (installMode === 'docker') return { primary: dockerCmd, secondary: null };
   if (installMode === 'windows') return { primary: windowsCmd, secondary: null };
@@ -529,8 +533,8 @@ function AgentUpdateButton({
   agentVersion: string;
   installMode: AgentInstallMode | null;
 }>) {
-  const hubOrigin = typeof globalThis.window === 'object' ? globalThis.location.origin : '';
-  const { primary, secondary } = pickUpdateCmd(installMode, hubOrigin);
+  const hub = hubEndpoint(useHostsStore((s) => s.agentTls));
+  const { primary, secondary } = pickUpdateCmd(installMode, hub);
   const tooltipKey = secondary ? 'hosts.agent_outdated_help_both' : 'hosts.agent_outdated_help';
   const tooltip = t(tooltipKey, {
     agent: agentVersion,
@@ -567,8 +571,8 @@ function AgentUpdateButton({
  *  AMD). Auto-update can't fix it: the unit is root's, so the badge hands
  *  over the one root command that does. Click copies it. */
 function UnitUpgradeButton({ t }: Readonly<{ t: TFunction }>) {
-  const hubOrigin = typeof globalThis.window === 'object' ? globalThis.location.origin : '';
-  const cmd = pickUpdateCmd('systemd', hubOrigin).primary;
+  const hub = hubEndpoint(useHostsStore((s) => s.agentTls));
+  const cmd = pickUpdateCmd('systemd', hub).primary;
   const onClick = async () => {
     const ok = await copyText(cmd);
     if (ok) notify('success', t('hosts.unit_outdated_copied'), cmd);
@@ -873,9 +877,9 @@ function RotateTokenModal({ host, onClose }: Readonly<{ host: HostRecord; onClos
   // user clicking Rotate is necessarily looking at the hub UI right
   // now — no API round-trip needed. See _installCommands.tsx for
   // the templates (shared with EnrollHostModal).
-  const hubHttp = `${globalThis.location.protocol}//${globalThis.location.host}`;
+  const hub = hubEndpoint(useHostsStore((s) => s.agentTls));
   const cmdByMode = newToken
-    ? buildInstallCommands(hubHttp, newToken)
+    ? buildInstallCommands(hub, newToken)
     : { curl: '', docker: '', windows: '', macos: '' };
   const activeCmd = cmdByMode[mode];
 
@@ -968,12 +972,12 @@ function DeleteHostModal({ host, onClose }: Readonly<{ host: HostRecord; onClose
   // the `-Uninstall` flag — we download the script with iwr then
   // invoke it with the flag, mirroring the hint install.ps1.tpl
   // prints at the end of a successful install.
-  const hubHttp = `${globalThis.location.protocol}//${globalThis.location.host}`;
+  const hub = hubEndpoint(useHostsStore((s) => s.agentTls));
   const cmdByMode: Record<InstallMode, string> = {
-    curl: `curl -fsSL ${hubHttp}/install.sh | sudo bash -s -- --uninstall`,
+    curl: `${curlScript(hub, 'install.sh')} | sudo bash -s -- --uninstall`,
     docker: `docker rm -f gpuviewr-agent`,
-    windows: `iwr ${hubHttp}/install.ps1 -OutFile $env:TEMP\\gpvr-uninstall.ps1 -UseBasicParsing\n& $env:TEMP\\gpvr-uninstall.ps1 -Uninstall`,
-    macos: `curl -fsSL ${hubHttp}/install.mac.sh | bash -s -- --uninstall`,
+    windows: windowsScript(hub, '-Uninstall'),
+    macos: `${curlScript(hub, 'install.mac.sh')} | bash -s -- --uninstall`,
   };
   const activeCmd = cmdByMode[mode];
 

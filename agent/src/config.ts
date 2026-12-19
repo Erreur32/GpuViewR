@@ -27,6 +27,9 @@ export interface HubTarget {
   url: string;
   hostId: string;
   token: string;
+  /** Base64 SHA-256 of the hub's public key: the only key trusted. Null =
+   *  the usual certificate authorities. */
+  pin: string | null;
 }
 
 export interface AgentConfig {
@@ -100,8 +103,8 @@ export function resolveNvidiaSmiPath(
   return exists(WINDOWS_NVSMI) ? WINDOWS_NVSMI : "nvidia-smi.exe";
 }
 
-function requiredEnv(name: string): string {
-  const v = process.env[name];
+function requiredEnv(name: string, env: NodeJS.ProcessEnv): string {
+  const v = env[name];
   if (!v || v.trim() === "") {
     process.stderr.write(`[FATAL] Missing required env var: ${name}\n`);
     process.exit(1);
@@ -187,11 +190,23 @@ function validateHubUrl(url: string): void {
   }
 }
 
+function parsePin(raw: string | undefined, url: string): string | null {
+  const pin = raw?.trim();
+  if (!pin) return null;
+  // Never fall back to an unchecked connection because of a typo.
+  if (!/^[A-Za-z0-9+/]{43}=$/.test(pin) || !url.startsWith("wss:")) {
+    process.stderr.write("[FATAL] HUB_PIN must be a base64 SHA-256 (44 characters) and needs a wss:// hub URL.\n");
+    process.exit(1);
+  }
+  return pin;
+}
+
 /** Parse hub targets from env. Two shapes:
  *
  *  - Multi-hub (v0.5+): HUB_URLS, HOST_IDS, AGENT_TOKENS as
  *    comma-separated lists, parallel arrays, same length.
  *  - Single-hub (backward-compat): HUB_URL + HOST_ID + AGENT_TOKEN.
+ *  HUB_PINS (same order, empty entry = not pinned) / HUB_PIN are optional.
  *
  *  At least one of the two MUST be configured or the agent exits.
  *  Mixed config (both shapes present) is rejected to avoid ambiguity.
@@ -232,18 +247,24 @@ export function parseHubTargets(
       );
       process.exit(1);
     }
+    const pins = env.HUB_PINS?.trim() ? env.HUB_PINS.split(",") : [];
+    if (pins.length > 0 && pins.length !== urls.length) {
+      process.stderr.write(`[FATAL] HUB_PINS must have one entry per hub, empty if not pinned (got ${pins.length}/${urls.length}).\n`);
+      process.exit(1);
+    }
     for (const url of urls) validateHubUrl(url);
-    return urls.map((url, i) => ({ url, hostId: ids[i], token: tokens[i] }));
+    return urls.map((url, i) => ({ url, hostId: ids[i], token: tokens[i], pin: parsePin(pins[i], url) }));
   }
 
   // Single-hub fallback.
-  const url = requiredEnv("HUB_URL");
+  const url = requiredEnv("HUB_URL", env);
   validateHubUrl(url);
   return [
     {
       url,
-      hostId: requiredEnv("HOST_ID"),
-      token: requiredEnv("AGENT_TOKEN"),
+      hostId: requiredEnv("HOST_ID", env),
+      token: requiredEnv("AGENT_TOKEN", env),
+      pin: parsePin(env.HUB_PIN, url),
     },
   ];
 }

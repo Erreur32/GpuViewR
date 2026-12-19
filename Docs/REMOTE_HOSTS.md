@@ -155,6 +155,35 @@ change an agent's settings, re-run its installer.
 - The agent sends its token in the `Authorization` header. Against a hub
   older than v0.15 it falls back to the query string, where a reverse proxy
   may log it: update the hub first.
-- `ws://` is not encrypted. Use it on a trusted LAN only, `wss://` elsewhere.
+- `ws://` is not encrypted: anyone on the path can read the token or alter
+  the install script. Use `wss://`, through a reverse proxy with a
+  certificate or through the hub's own HTTPS port below.
 - Deleting a host, disabling it or rotating its token cuts the running agent
   at once.
+
+### The hub's own HTTPS port
+
+For a hub reached by IP, without a domain or a certificate authority. Add to
+the `hub` service of your `docker-compose.yaml`, then `docker compose up -d`:
+
+```yaml
+    ports:
+      - "7511:3016"
+    environment:
+      AGENT_TLS_PORT: 7511
+```
+
+The hub makes a key and a certificate once, in `data/agent-tls/`. From then
+on, the commands shown by the UI (opened over `http://`) use this port and
+carry `--pin`, the SHA-256 of the hub's public key: the agent trusts that key
+only.
+
+- **Moving an agent already installed (Linux)**: run the same command as an
+  upgrade, it keeps the host's identity:
+  `... | sudo bash -s -- --upgrade --url https://<your-hub>:7511 --pin '<pin>'`.
+  On Docker, set `HUB_URL=wss://<your-hub>:7511/agent` and `HUB_PIN` in `.env`
+  (with a compose file from v0.17). On Windows and macOS, use **Rotate token**.
+- **Back up `data/agent-tls/`**: a new key cuts every pinned agent off until it
+  is enrolled again.
+- Windows needs `curl.exe` (Windows 10 1803 or later). Pinning has not been
+  tested on real Windows and macOS machines yet.

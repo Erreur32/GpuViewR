@@ -36,11 +36,13 @@ import {
 } from "node:fs";
 import { dirname } from "node:path";
 import { createHash } from "node:crypto";
+import type { ConnectionOptions } from "node:tls";
 import { WebSocket } from "ws";
 import { logger } from "./logger.js";
 import type { GpuSample } from "../../server/services/parsers/nvidia.js";
 import type { AgentGpuProcess, ProcessVisibility } from "./collectors/processes.js";
 import type { AgentConfig, HubTarget } from "./config.js";
+import { pinnedTlsOptions } from "./hubPin.js";
 import { hasPtraceCap } from "./collectors/processesAmdgpuFdinfo.js";
 import { collectHostIdentity, type HostIdentity } from "./collectors/hostIdentity.js";
 
@@ -558,13 +560,29 @@ export function createTransport(config: AgentConfig): Transport {
 
   function connect(conn: HubConnection): void {
     if (stopped) return;
+    const { url, pin } = conn.target;
+    if (!pin) {
+      openSocket(conn, config.tlsInsecure ? { rejectUnauthorized: false } : {});
+      return;
+    }
+    pinnedTlsOptions(url, pin).then(
+      (tls) => openSocket(conn, tls),
+      (err: Error) => {
+        logger.warn(conn.tag, `Pinned connection refused: ${err.message}`);
+        scheduleReconnect(conn);
+      },
+    );
+  }
+
+  function openSocket(conn: HubConnection, tls: ConnectionOptions): void {
+    if (stopped) return;
     const url = buildUrl(conn.target, conn.queryAuth);
     logger.info(
       conn.tag,
       `Connecting to ${url.replace(/token=[^&]+/, "token=***")}`,
     );
     const ws = new WebSocket(url, {
-      ...(config.tlsInsecure ? { rejectUnauthorized: false } : {}),
+      ...tls,
       ...(conn.queryAuth
         ? {}
         : {

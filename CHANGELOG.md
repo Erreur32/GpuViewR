@@ -5,6 +5,17 @@ All notable changes to GpuViewR are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.17.0] - 2026-12-19
+
+### Security
+
+- **HTTPS between agents and the hub without a domain name.** The hub can open its own HTTPS port for agents (`AGENT_TLS_PORT`, 7511 in the new `docker-compose.yaml`) with a certificate it makes itself. The install commands then carry the fingerprint of its key: installers and agents talk to that hub only, and nobody on the network can read the traffic, pose as the hub or alter the installer. The port serves the install scripts, the enrollment and the agent connection, nothing else.
+- Existing installs are unchanged until the port is added to their compose file. The update command shown for a Linux agent then also moves it to HTTPS. See Docs/REMOTE_HOSTS.md, "Connection security".
+
+### Fixed
+
+- Agent: `parseHubTargets` read the process environment instead of the one it was given (tests only).
+
 ## [0.16.0] - 2026-12-19
 
 ### Security
