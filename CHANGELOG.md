@@ -11,6 +11,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The key that signs agent updates leaves GitHub: the owner signs each version by hand, and the image build only checks the signature (`agent/signature.json`). Someone who takes over the GitHub account can no longer make an update the agents accept. Same key, nothing to reinstall.
 
+### Fixed
+
+- Docker agents: the compose files now set `apparmor:unconfined` on the agent (the hub keeps its profile). AppArmor blocked its reads of processes started directly on the host: they were missing from the list and the kernel log filled with `apparmor="DENIED" operation="ptrace"`. An existing install needs the two `security_opt` lines added to the agent service, then `docker compose up -d`.
+
 ## [0.20.1] - 2026-12-20
 
 ### Security
