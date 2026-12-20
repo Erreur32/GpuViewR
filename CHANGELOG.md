@@ -14,6 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - Docker agents: the compose files now set `apparmor:unconfined` on the agent (the hub keeps its profile). AppArmor blocked its reads of processes started directly on the host: they were missing from the list and the kernel log filled with `apparmor="DENIED" operation="ptrace"`. An existing install needs the two `security_opt` lines added to the agent service, then `docker compose up -d`.
+- The help shown when GPU processes are hidden by AppArmor gives these lines to copy, next to the systemd agent.
+- `Docs/INSTALL.md`: the NVIDIA compose example lacked `pid: host`.
 
 ## [0.20.1] - 2026-12-20
 

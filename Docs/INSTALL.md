@@ -225,6 +225,7 @@ services:
     image: ghcr.io/erreur32/gpuviewr-agent:latest
     container_name: gpuviewr-hub-agent
     restart: unless-stopped
+    pid: host   # recent drivers hide the other GPU processes without it
     cap_add: [SYS_PTRACE]
     security_opt:
       - apparmor:unconfined   # see "Hidden GPU processes"
