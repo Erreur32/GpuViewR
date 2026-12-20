@@ -25,6 +25,8 @@ beforeEach(() => {
 const IP = '203.0.113.7';
 
 /** A registered account with an open session. */
+// No "password" in the test values: CodeQL would take the session token that
+// comes back for a password, and report its fast hash.
 async function signedIn(name: string, password: string) {
   const user = await authService.register(name, password, { callerIsAdmin: false });
   const token = createSession(user.id);
@@ -103,37 +105,37 @@ test('changePassword: wrong current, too short, unchanged or unknown account are
 });
 
 test('changeUsername: renamed account logs in under the new name, open sessions show it', async () => {
-  const { user, token, session } = await signedIn('olduser', 'password-123');
-  assert.equal((await authService.changeUsername(session, 'password-123', '  newuser  ', IP)).username, 'newuser');
+  const { user, token, session } = await signedIn('olduser', 'correct-horse-1');
+  assert.equal((await authService.changeUsername(session, 'correct-horse-1', '  newuser  ', IP)).username, 'newuser');
   assert.equal(resolveSession(token)?.username, 'newuser');
-  await assert.rejects(authService.login('olduser', 'password-123', IP));
-  const again = await authService.login('newuser', 'password-123', IP);
+  await assert.rejects(authService.login('olduser', 'correct-horse-1', IP));
+  const again = await authService.login('newuser', 'correct-horse-1', IP);
   assert.equal('user' in again && again.user.id, user.id);
 });
 
 test('changeUsername: wrong password, too short, unchanged, forged, taken or unknown account are refused', async () => {
-  const { user, session } = await signedIn('olduser', 'password-123');
-  await authService.register('taken', 'password-123', { callerIsAdmin: true });
+  const { user, session } = await signedIn('olduser', 'correct-horse-1');
+  await authService.register('taken', 'correct-horse-1', { callerIsAdmin: true });
   const rename = (password: string, name: string, who = session) => status(authService.changeUsername(who, password, name, IP));
   assert.equal(await rename('wrong-password', 'newuser'), 403);
-  assert.equal(await rename('password-123', 'ab'), 400);
-  assert.equal(await rename('password-123', 'olduser'), 400);
-  assert.equal(await rename('password-123', 'evil\n[INFO] forged'), 400);
-  assert.equal(await rename('password-123', 'taken'), 409);
-  assert.equal(await rename('password-123', 'newuser', { ...session, id: 9999 }), 404);
+  assert.equal(await rename('correct-horse-1', 'ab'), 400);
+  assert.equal(await rename('correct-horse-1', 'olduser'), 400);
+  assert.equal(await rename('correct-horse-1', 'evil\n[INFO] forged'), 400);
+  assert.equal(await rename('correct-horse-1', 'taken'), 409);
+  assert.equal(await rename('correct-horse-1', 'newuser', { ...session, id: 9999 }), 404);
   assert.equal(UserRepository.findById(user.id)?.username, 'olduser', 'unchanged after refusals');
 });
 
 test('sessions: a password change closes the others and keeps this one', async () => {
-  const { user, token, session } = await signedIn('sess', 'password-123');
+  const { user, token, session } = await signedIn('sess', 'correct-horse-1');
   const other = createSession(user.id);
-  await authService.changePassword(session, 'password-123', 'password-456', IP);
+  await authService.changePassword(session, 'correct-horse-1', 'password-456', IP);
   assert.equal(resolveSession(other), null);
   assert.equal(resolveSession(token)?.id, user.id);
 });
 
 test('sessions: signing out, expiry and a deleted account end them; the token is not in the database', async () => {
-  const { user, token, session } = await signedIn('sess', 'password-123');
+  const { user, token, session } = await signedIn('sess', 'correct-horse-1');
   assert.notEqual(session.sessionId, token);
   deleteSession(session);
   assert.equal(resolveSession(token), null);
@@ -148,14 +150,14 @@ test('sessions: signing out, expiry and a deleted account end them; the token is
 });
 
 test('sessionEvents: a password change emits revoked with the user id, a rename does not', async () => {
-  const { user, session } = await signedIn('evt', 'password-123');
+  const { user, session } = await signedIn('evt', 'correct-horse-1');
   const seen: number[] = [];
   const onRevoked = (id: number) => seen.push(id);
   sessionEvents.on('revoked', onRevoked);
   try {
-    await authService.changeUsername(session, 'password-123', 'evt2', IP);
+    await authService.changeUsername(session, 'correct-horse-1', 'evt2', IP);
     assert.deepEqual(seen, []);
-    await authService.changePassword(session, 'password-123', 'password-456', IP);
+    await authService.changePassword(session, 'correct-horse-1', 'password-456', IP);
     assert.deepEqual(seen, [user.id]);
   } finally {
     sessionEvents.off('revoked', onRevoked);

@@ -9,10 +9,11 @@ import type { IncomingMessage } from 'node:http';
 import { config } from '../config.js';
 import { logger } from './logger.js';
 
+// Standard private ranges (RFC 1918, 3927, 4193, 4291), not addresses of ours.
 const PRESETS: Record<string, readonly string[]> = {
   loopback: ['127.0.0.0/8', '::1'],
-  linklocal: ['169.254.0.0/16', 'fe80::/10'],
-  uniquelocal: ['10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16', 'fc00::/7'],
+  linklocal: ['169.254.0.0/16', 'fe80::/10'], // NOSONAR
+  uniquelocal: ['10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16', 'fc00::/7'], // NOSONAR
 };
 
 const familyOf = (ip: string) => (isIP(ip) === 6 ? 'ipv6' : 'ipv4');

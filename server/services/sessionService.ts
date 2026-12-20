@@ -9,9 +9,9 @@ import { getDatabase } from '../database/connection.js';
 import type { User } from '../database/models/User.js';
 import { isHttps } from '../utils/requestOrigin.js';
 
-export const SESSION_TTL_MS = 7 * 24 * 3600_000;
+export const SESSION_TTL_MS = 7 * 24 * 3_600_000;
 /** Sliding expiry, extended at most once a day rather than on every request. */
-const REFRESH_AFTER_MS = 24 * 3600_000;
+const REFRESH_AFTER_MS = 24 * 3_600_000;
 /** How long the password typed last is enough for a sensitive change. */
 const RECENT_AUTH_MS = 10 * 60_000;
 

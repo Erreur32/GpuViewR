@@ -127,7 +127,8 @@ export const authService = {
     const ok = await this.verifyPassword(password, user?.password_hash ?? (await DUMMY_HASH));
     if (!user || !ok) {
       // An unknown name is not written down: people type passwords there.
-      logger.warn('auth', `Sign-in refused for ${user ? `"${user.username}"` : 'an unknown account'}, from ${ip}`);
+      const who = user ? `"${user.username}"` : 'an unknown account';
+      logger.warn('auth', `Sign-in refused for ${who}, from ${ip}`);
       throw new SignInError('Invalid credentials');
     }
     forgiveAttempt(counters);
