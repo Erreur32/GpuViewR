@@ -49,7 +49,7 @@ test('texts with a value, and texts the scan does not see', () => {
     ['Too many failed attempts. Try again in 15 min.', "Trop d'échecs. Réessayez dans 15 min."],
     ['Password must be at least 8 characters', 'Le mot de passe doit avoir au moins 8 caractères'],
     ['Username must be at most 64 characters', "Le nom d'utilisateur doit avoir au plus 64 caractères"],
-    ['Wrong or expired code', 'Code faux ou expiré'],
+    ['Wrong, expired or already used code. Try the next one.', 'Code faux, expiré ou déjà utilisé. Essayez avec le suivant.'],
     ['Two-factor sign-in is already on', 'La double authentification est déjà activée'],
     ['username and password required', "Champs obligatoires : nom d'utilisateur, mot de passe"],
     ['name is required', 'Nom : obligatoire'],

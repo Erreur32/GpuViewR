@@ -5,6 +5,12 @@ All notable changes to GpuViewR are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- Two-factor sign-in: after a refused code the cursor goes back to the field, so the next code can be typed at once. The message also says that a code works only once.
+
 ## [0.20.0] - 2026-12-20
 
 ### Security

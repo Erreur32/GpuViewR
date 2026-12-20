@@ -1,4 +1,4 @@
-import { FormEvent, useEffect, useState } from 'react';
+import { FormEvent, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { LogIn, UserPlus, AlertTriangle, ShieldCheck } from 'lucide-react';
 import { useAuthStore } from '../../store/authStore';
@@ -137,6 +137,12 @@ function CodeForm() {
   const { t } = useTranslation();
   const { submitCode, cancelCode, error, loading } = useAuthStore();
   const [code, setCode] = useState('');
+  const input = useRef<HTMLInputElement>(null);
+  // On arrival, and after a refusal: the clicked button was disabled meanwhile,
+  // which takes the cursor out of the page.
+  useEffect(() => {
+    if (!loading) input.current?.focus();
+  }, [loading]);
   const onSubmit = async (e: FormEvent) => {
     e.preventDefault();
     await submitCode(code);
@@ -151,7 +157,7 @@ function CodeForm() {
         <label className="label" htmlFor="login-code">{t('auth.code_label')}</label>
         <input
           id="login-code"
-          ref={focusOnMount}
+          ref={input}
           autoComplete="one-time-code"
           spellCheck={false}
           maxLength={32}

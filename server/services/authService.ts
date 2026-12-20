@@ -160,7 +160,7 @@ export const authService = {
     if (how === null) {
       logger.warn('auth', `Wrong two-factor code for "${user.username}", from ${ip}`);
       throw new SignInError(canReadSecret(user)
-        ? 'Wrong or expired code'
+        ? 'Wrong, expired or already used code. Try the next one.'
         : 'The hub can no longer read the two-factor secret (its encryption key changed). Use a recovery code, then set up two-factor again.');
     }
     forgiveAttempt(counters);
