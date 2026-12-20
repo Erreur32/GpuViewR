@@ -8,7 +8,8 @@ import { Field, Footer, SecretInput, useAccountSubmit } from '../settings/_accou
 /** Opened by api() when the hub wants the password typed again. */
 export default function PasswordPrompt() {
   const answer = usePasswordPromptStore((s) => s.answer);
-  return answer && <Dialog answer={answer} />;
+  // settings-area: same filled buttons as the settings dialogs it opens over.
+  return answer && <div className="settings-area"><Dialog answer={answer} /></div>;
 }
 
 function Dialog({ answer }: Readonly<{ answer: (confirmed: boolean) => void }>) {

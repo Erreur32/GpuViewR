@@ -697,7 +697,7 @@
     "col_type": "Type",
     "col_agent": "Agent",
     "col_last_seen": "Dernier signal",
-    "col_actions": "",
+    "col_actions": "Actions",
     "color_picker": "Choisir la couleur",
     "color_auto": "Auto",
     "color_custom": "Personnalisée",

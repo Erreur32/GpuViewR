@@ -393,7 +393,7 @@ GpuViewR ships **without** default credentials.
 2. Pick a username (3+ characters) and a password (8+ characters).
 3. The first user is `admin`. Only an admin can create further accounts.
 
-Turn on **two-factor sign-in** in **Settings → General → Account**: scan the QR
+Turn on **two-factor sign-in** in **Settings → General → User**: scan the QR
 code with an authenticator app and keep the ten recovery codes somewhere safe.
 
 **Wrong passwords** are counted: 5 for one account from one address, 20 from

@@ -46,7 +46,7 @@ export function ModalShell({
           <button
             type="button"
             onClick={onClose}
-            className="w-8 h-8 rounded-lg inline-flex items-center justify-center"
+            className="w-8 h-8 shrink-0 rounded-lg inline-flex items-center justify-center"
             style={{ color: 'var(--gv-text-muted)', background: 'var(--gv-surface-alt)' }}
             aria-label={t('common.close')}
           >
