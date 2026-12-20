@@ -7,11 +7,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { randomUUID } from 'node:crypto';
-import { requireAuth, requireAdmin } from '../middleware/auth.js';
+import { requireAuth, requireAdmin, requireRecentPassword } from '../middleware/auth.js';
 import { HostsRepo, LOCAL_HOST_ID, stripSecrets, type HostRecord, type HostStatus } from '../database/models/Host.js';
 import { agentTlsInfo } from '../services/agentTls.js';
 import { issueCode } from '../services/enrollment.js';
 import { forceAgentUpdate, disconnectAgent } from '../services/agentIngestWS.js';
+import { logger } from '../utils/logger.js';
 import { metricsBus } from '../services/_metricsBus.js';
 import { listRejections, clearRejections } from '../services/agentRejections.js';
 
@@ -71,7 +72,7 @@ router.get('/:id/status', (req, res) => {
 
 router.use(requireAdmin);
 
-router.post('/', (req, res) => {
+router.post('/', requireRecentPassword, (req, res) => {
   const labelRaw = typeof req.body?.label === 'string' ? req.body.label.trim() : '';
   if (labelRaw.length === 0 || labelRaw.length > LABEL_MAX) {
     return res.status(400).json({ error: `label required (1-${LABEL_MAX} chars)` });
@@ -84,6 +85,7 @@ router.post('/', (req, res) => {
     token_hash: null,
     status: 'pending',
   });
+  logger.info('agent', `Host "${labelRaw.replace(/\p{Cc}/gu, ' ')}" added by ${req.user?.username}`);
   res.status(201).json({ host: stripSecrets(host), ...issueCode(id) });
 });
 
@@ -148,7 +150,7 @@ router.patch('/:id', (req, res) => {
 });
 
 /** Cuts the agent off at once and returns a code to enroll it again. */
-router.post('/:id/rotate-token', (req, res) => {
+router.post<{ id: string }>('/:id/rotate-token', requireRecentPassword, (req, res) => {
   if (req.params.id === LOCAL_HOST_ID) return res.status(400).json({ error: 'local host has no token' });
   const host = HostsRepo.findById(req.params.id);
   if (!host) return res.status(404).json({ error: 'Not found' });

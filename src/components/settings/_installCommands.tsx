@@ -13,6 +13,7 @@ import { Terminal, Container, Monitor } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import Icon from '../ui/icons/IconRegistry';
 import { curlScript, windowsScript, type HubEndpoint } from '../../lib/hubEndpoint';
+import { WarningBanner } from './_modalParts';
 
 export type InstallMode = 'curl' | 'docker' | 'windows' | 'macos';
 
@@ -27,12 +28,22 @@ export interface InstallCommandSet {
 export function buildInstallCommands(hub: HubEndpoint, code: string): InstallCommandSet {
   const pin = hub.pin ? ` \\\n  --pin '${hub.pin}'` : '';
   const psPin = hub.pin ? ` -Pin '${hub.pin}'` : '';
+  // The installers refuse plain HTTP unless told so.
+  const http = hub.url.startsWith('http://');
+  const sh = pin + (http ? ' \\\n  --allow-http' : '');
+  const ps = psPin + (http ? ' -AllowHttp' : '');
   return {
-    curl: `${curlScript(hub, 'install.sh')} | sudo bash -s -- \\\n  --url ${hub.url}${pin} \\\n  --token ${code}`,
-    docker: `${curlScript(hub, 'install-agent.sh')} | bash -s -- \\\n  --hub ${hub.url}${pin} \\\n  --token ${code}`,
-    windows: windowsScript(hub, `-Url '${hub.url}'${psPin} -Token '${code}'`),
-    macos: `${curlScript(hub, 'install.mac.sh')} | bash -s -- \\\n  --url ${hub.url}${pin} \\\n  --token ${code}`,
+    curl: `${curlScript(hub, 'install.sh')} | sudo bash -s -- \\\n  --url ${hub.url}${sh} \\\n  --token ${code}`,
+    docker: `${curlScript(hub, 'install-agent.sh')} | bash -s -- \\\n  --hub ${hub.url}${sh} \\\n  --token ${code}`,
+    windows: windowsScript(hub, `-Url '${hub.url}'${ps} -Token '${code}'`),
+    macos: `${curlScript(hub, 'install.mac.sh')} | bash -s -- \\\n  --url ${hub.url}${sh} \\\n  --token ${code}`,
   };
+}
+
+/** Shown with commands that carry --allow-http. */
+export function PlainHttpWarning({ hub }: Readonly<{ hub: HubEndpoint }>) {
+  const { t } = useTranslation();
+  return hub.url.startsWith('http://') ? <WarningBanner>{t('hosts.http_warning')}</WarningBanner> : null;
 }
 
 /** i18n key for the CopyValueBlock label that names the active

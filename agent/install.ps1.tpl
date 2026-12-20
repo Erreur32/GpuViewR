@@ -25,6 +25,8 @@
 # read the command line of other users' processes, so some model names may be
 # missing from the process list. -AsSystem runs it as SYSTEM, as before v0.19.
 #
+# -AllowHttp accepts an http:// hub URL (nothing is encrypted).
+#
 # Requirements: Windows 10 1709+ / Win11, Node.js 22+.
 #   - NVIDIA: nvidia-smi.exe in PATH (ships with the driver). Full
 #     telemetry (util, VRAM, temp, power, freq, PCIe RX/TX).
@@ -38,6 +40,7 @@ param(
   [string]$Pin     = '',
   [int]   $TickMs  = 1000,
   [string]$Features = 'gpu,processes',
+  [switch]$AllowHttp,
   [switch]$NoHubUpdate,
   [switch]$AsSystem,
   [switch]$Uninstall
@@ -228,6 +231,11 @@ Protect-Path $InstallDir $Modify
 $HttpUrl = $Url -replace '^ws:','http:' -replace '^wss:','https:'
 $WsUrl   = $Url -replace '^http:','ws:'  -replace '^https:','wss:'
 $HttpUrl = $HttpUrl.TrimEnd('/')
+# Plain HTTP shows the code and the token to anyone on the path: it has to be
+# asked for.
+if (-not $AllowHttp -and $HttpUrl -notmatch '^(https://|http://(localhost|127\.0\.0\.1)([:/]|$))') {
+  Die "$HttpUrl is not encrypted. Use the hub's https:// address (or its own HTTPS port with -Pin), or add -AllowHttp on a network you trust."
+}
 $WsUrl   = $WsUrl.TrimEnd('/')
 
 # With -Pin, the hub is recognized by its public key instead of a certificate
@@ -250,7 +258,7 @@ if ($Pin) {
   if ($LASTEXITCODE -ne 0) { Die "Failed to download agent.mjs (curl exit $LASTEXITCODE; 90 = the hub's key does not match the pin)." }
 } else {
   try {
-    Invoke-WebRequest -Uri "$HttpUrl/agent.mjs" -OutFile $BinPath -UseBasicParsing
+    Invoke-WebRequest -Uri "$HttpUrl/agent.mjs" -OutFile $BinPath -UseBasicParsing -MaximumRedirection 0
   } catch {
     Die "Failed to download agent.mjs: $($_.Exception.Message)"
   }
@@ -273,7 +281,7 @@ if ($Secret.StartsWith('gpvc_')) {
       if ($LASTEXITCODE -ne 0) { throw "curl exit $LASTEXITCODE" }
     } else {
       $Secret = [string](Invoke-RestMethod -Method Post -Uri "$HttpUrl/api/agent-enroll" `
-        -Headers @{ Authorization = "Bearer $HostId.$Secret" } -UseBasicParsing)
+        -Headers @{ Authorization = "Bearer $HostId.$Secret" } -UseBasicParsing -MaximumRedirection 0)
     }
   } catch {
     Die "The hub refused the enrollment code ($($_.Exception.Message)). It works once and for 15 minutes: get a new one in Settings > Hosts > Rotate token."

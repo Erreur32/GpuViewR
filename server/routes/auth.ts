@@ -1,111 +1,124 @@
-import { Router, type Request } from 'express';
-import rateLimit from 'express-rate-limit';
-import { authService, canRegister, AccountChangeError, REGISTRATION_CLOSED_MESSAGE } from '../services/authService.js';
-import { UserRepository } from '../database/models/User.js';
-import { requireAuth, getBearerPayload } from '../middleware/auth.js';
+import { Router, type Request, type Response, type NextFunction } from 'express';
+import {
+  authService, canRegister, AccountChangeError, SignInError, REGISTRATION_CLOSED_MESSAGE,
+} from '../services/authService.js';
+import { LockedError } from '../services/loginGuard.js';
+import {
+  clearSessionCookie, confirmSession, createSession, deleteSession, isRecentlyConfirmed, requestSession, setSessionCookie,
+} from '../services/sessionService.js';
+import { UserRepository, type User } from '../database/models/User.js';
+import { askPasswordAgain, requireAuth } from '../middleware/auth.js';
+import { credentialLimiter } from '../middleware/rateLimit.js';
+import { clientIp } from '../utils/clientIp.js';
+import { logger } from '../utils/logger.js';
+import twoFactorRoutes from './twoFactor.js';
 
 const router = Router();
 
-const authLimiter = rateLimit({
-  windowMs: 60_000,
-  limit: 10,
-  standardHeaders: 'draft-7',
-  legacyHeaders: false,
+const publicUser = ({ id, username, role }: Pick<User, 'id' | 'username' | 'role'>) => ({ id, username, role });
+
+/** The named body fields when all are strings, else answers 400. */
+function strings<K extends string>(req: Request, res: Response, ...keys: K[]): Record<K, string> | null {
+  const body = (req.body ?? {}) as Record<string, unknown>;
+  if (keys.every((k) => typeof body[k] === 'string')) return body as Record<K, string>;
+  res.status(400).json({ error: `${keys.join(' and ')} required` });
+  return null;
+}
+
+// Says who the cookie belongs to, so the page knows at load (it can't read
+// the cookie itself).
+router.get('/status', (req, res) => {
+  const session = requestSession(req, res);
+  res.json({ hasUsers: UserRepository.count() > 0, user: session && publicUser(session) });
 });
 
-router.get('/status', (_req, res) => {
-  const userCount = UserRepository.count();
-  res.json({ hasUsers: userCount > 0, userCount });
-});
-
-router.post('/register', authLimiter, async (req, res) => {
+// Open only for the very first (admin) account, then to a signed-in admin.
+// This is the cheap check; the race-safe one is inside authService.register.
+router.post('/register', credentialLimiter, async (req, res) => {
+  const session = requestSession(req, res);
+  const callerIsAdmin = session?.role === 'admin';
+  if (!canRegister(UserRepository.count(), callerIsAdmin)) {
+    return res.status(403).json({ error: REGISTRATION_CLOSED_MESSAGE });
+  }
+  if (session && !isRecentlyConfirmed(session)) return askPasswordAgain(res);
+  const body = strings(req, res, 'username', 'password');
+  if (!body) return;
   try {
-    // Open registration is only for the very first (bootstrap) admin
-    // account. Once any user exists, only an already-authenticated
-    // admin may create further accounts — otherwise anyone reaching
-    // the hub over the network could self-register a `user`-role
-    // account with no invite, no approval, nothing. Cheap short-circuit
-    // here for the (overwhelmingly common) already-closed case; the
-    // authoritative, race-safe re-check happens inside
-    // authService.register's serialized section (see its comment) —
-    // two concurrent bootstrap requests can both reach this point with
-    // count()===0, so this alone isn't sufficient.
-    const callerIsAdmin = isCallerAdmin(req);
-    if (!canRegister(UserRepository.count(), callerIsAdmin)) {
-      return res.status(403).json({ error: REGISTRATION_CLOSED_MESSAGE });
-    }
-    const { username, password } = req.body || {};
-    if (typeof username !== 'string' || typeof password !== 'string') {
-      return res.status(400).json({ error: 'username and password required' });
-    }
-    const { user, token } = await authService.register(username, password, { callerIsAdmin });
-    res.json({
-      token,
-      user: { id: user.id, username: user.username, role: user.role },
-    });
+    const user = await authService.register(body.username, body.password, { callerIsAdmin });
+    logger.info('auth', `Account "${user.username}" (${user.role}) created from ${clientIp(req)}`);
+    // An admin adding someone stays signed in as themselves.
+    if (!session) setSessionCookie(req, res, createSession(user.id));
+    res.json({ user: publicUser(user) });
   } catch (err) {
     res.status(400).json({ error: (err as Error).message });
   }
 });
 
-/** True when the request carries a valid admin JWT. Uses the same
- *  extraction as requireAuth (getBearerPayload) but as a plain boolean
- *  check, because /register must stay reachable unauthenticated for
- *  the bootstrap (zero-user) case — it can't sit behind
- *  requireAuth/requireAdmin as route-level middleware. */
-function isCallerAdmin(req: Request): boolean {
-  return getBearerPayload(req)?.role === 'admin';
-}
-
-router.post('/login', authLimiter, async (req, res) => {
-  try {
-    const { username, password } = req.body || {};
-    if (typeof username !== 'string' || typeof password !== 'string') {
-      return res.status(400).json({ error: 'username and password required' });
-    }
-    const { user, token } = await authService.login(username, password);
-    res.json({
-      token,
-      user: { id: user.id, username: user.username, role: user.role },
-    });
-  } catch (err) {
-    res.status(401).json({ error: (err as Error).message });
-  }
+router.post('/login', credentialLimiter, async (req, res) => {
+  const body = strings(req, res, 'username', 'password');
+  if (!body) return;
+  const result = await authService.login(body.username, body.password, clientIp(req));
+  if ('challenge' in result) return res.json({ challenge: result.challenge });
+  setSessionCookie(req, res, result.token);
+  res.json({ user: publicUser(result.user) });
 });
 
-// Change the caller's own password. Rate-limited like login: the current
-// password check is a guessing oracle for a stolen session token.
-router.post('/password', authLimiter, requireAuth, async (req, res) => {
-  const { current_password: current, new_password: next } = req.body || {};
-  if (typeof current !== 'string' || typeof next !== 'string') {
-    return res.status(400).json({ error: 'current_password and new_password required' });
-  }
-  try {
-    const token = await authService.changePassword(req.user!.sub, current, next);
-    res.json({ ok: true, token });
-  } catch (err) {
-    if (err instanceof AccountChangeError) return res.status(err.status).json({ error: err.message });
-    res.status(500).json({ error: 'Password change failed' });
-  }
+router.post('/login/code', credentialLimiter, (req, res) => {
+  const body = strings(req, res, 'challenge', 'code');
+  if (!body) return;
+  const { user, token } = authService.loginWithCode(body.challenge, body.code, clientIp(req));
+  setSessionCookie(req, res, token);
+  res.json({ user: publicUser(user) });
 });
 
-// Rename the caller's own account. Same gate and rate limit as /password.
-router.post('/username', authLimiter, requireAuth, async (req, res) => {
-  const { current_password: current, new_username: next } = req.body || {};
-  if (typeof current !== 'string' || typeof next !== 'string') {
-    return res.status(400).json({ error: 'current_password and new_username required' });
+// Never 401: signing out with a session that is already over is a success.
+router.post('/logout', (req, res) => {
+  const session = requestSession(req, res);
+  if (session) {
+    deleteSession(session);
+    logger.info('auth', `"${session.username}" signed out, from ${clientIp(req)}`);
   }
-  try {
-    const { user, token } = await authService.changeUsername(req.user!.sub, current, next);
-    res.json({ token, user: { id: user.id, username: user.username, role: user.role } });
-  } catch (err) {
-    if (err instanceof AccountChangeError) return res.status(err.status).json({ error: err.message });
-    res.status(500).json({ error: 'Username change failed' });
-  }
+  clearSessionCookie(res);
+  res.json({ ok: true });
+});
+
+// The password typed again, before a change that asks for it.
+router.post('/confirm', credentialLimiter, requireAuth, async (req, res) => {
+  const body = strings(req, res, 'password');
+  if (!body) return;
+  await authService.checkOwnPassword(req.user!, body.password, clientIp(req));
+  confirmSession(req.user!.sessionId);
+  res.json({ ok: true });
+});
+
+router.post('/password', credentialLimiter, requireAuth, async (req, res) => {
+  const body = strings(req, res, 'current_password', 'new_password');
+  if (!body) return;
+  await authService.changePassword(req.user!, body.current_password, body.new_password, clientIp(req));
+  logger.info('auth', `"${req.user!.username}" changed their password, from ${clientIp(req)}`);
+  res.json({ ok: true });
+});
+
+router.post('/username', credentialLimiter, requireAuth, async (req, res) => {
+  const body = strings(req, res, 'current_password', 'new_username');
+  if (!body) return;
+  const user = await authService.changeUsername(req.user!, body.current_password, body.new_username, clientIp(req));
+  logger.info('auth', `"${req.user!.username}" is now "${user.username}"`);
+  res.json({ user: publicUser(user) });
 });
 
 router.get('/me', requireAuth, (req, res) => {
-  res.json({ user: req.user });
+  res.json({ user: publicUser(req.user!) });
+});
+
+router.use('/totp', twoFactorRoutes);
+
+// Expected refusals, thrown by the services. The rest goes to errorHandler.
+// eslint-disable-next-line @typescript-eslint/no-unused-vars
+router.use((err: Error, _req: Request, res: Response, next: NextFunction) => {
+  if (err instanceof SignInError) return res.status(err.status).json({ error: err.message, code: err.code });
+  if (err instanceof LockedError || err instanceof AccountChangeError) return res.status(err.status).json({ error: err.message });
+  next(err);
 });
 
 export default router;

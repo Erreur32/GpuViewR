@@ -59,7 +59,7 @@ function maybeNotifyBrowser(title: string, body: string) {
 }
 
 export function useGpuStream(): void {
-  const token = useAuthStore((s) => s.token);
+  const userId = useAuthStore((s) => s.user?.id);
   const ingest = useGpuStore((s) => s.ingest);
   const setConnected = useGpuStore((s) => s.setConnected);
   const soundEnabled = useUiStore((s) => s.soundEnabled);
@@ -67,14 +67,14 @@ export function useGpuStream(): void {
   const retryRef = useRef<number>(0);
 
   useEffect(() => {
-    if (!token) return;
+    if (userId === undefined) return;
     let stopped = false;
     let timer: ReturnType<typeof setTimeout> | null = null;
 
     const connect = () => {
       if (stopped) return;
       const proto = window.location.protocol === 'https:' ? 'wss' : 'ws';
-      const url = `${proto}://${window.location.host}/ws/gpu?token=${encodeURIComponent(token)}`;
+      const url = `${proto}://${window.location.host}/ws/gpu`;
       const ws = new WebSocket(url);
       wsRef.current = ws;
 
@@ -119,7 +119,7 @@ export function useGpuStream(): void {
         }
         if (stopped) return;
         if (ev.code === 4001) {
-          timer = setTimeout(onTokenRefused, 1000);
+          timer = setTimeout(onRefused, 1000);
           return;
         }
         const delay = Math.min(1000 * 2 ** retryRef.current, 15_000);
@@ -129,14 +129,10 @@ export function useGpuStream(): void {
       ws.onerror = () => ws.close();
     };
 
-    // Token refused (password changed, account deleted, expired). Our
-    // own password change also revokes the socket: by now (1 s after the
-    // close) its response has stored the new token, which re-runs this
-    // effect. Still the same token: /auth/me answers 401 and api() sends
-    // us to the login page.
-    const onTokenRefused = () => {
-      if (stopped || localStorage.getItem('gpuviewr.token') !== token) return;
-      void api('/auth/me').catch(() => undefined).then(connect);
+    // Session over (signed out elsewhere, password changed, account deleted,
+    // expired): /auth/me says so and api() goes to the login page.
+    const onRefused = () => {
+      if (!stopped) void api('/auth/me').catch(() => undefined).then(connect);
     };
 
     connect();
@@ -147,5 +143,5 @@ export function useGpuStream(): void {
       wsRef.current?.close();
       setConnected(false);
     };
-  }, [token, ingest, setConnected, soundEnabled]);
+  }, [userId, ingest, setConnected, soundEnabled]);
 }

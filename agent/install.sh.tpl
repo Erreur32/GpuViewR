@@ -15,6 +15,7 @@
 #   --url URL          hub URL (http(s):// — script flips to ws(s):// for the agent)
 #   --token TOKEN      `host_id.code` from the hub UI (one-time code, 15 minutes)
 #   --pin PIN          public key of the hub (base64 SHA-256), for its own HTTPS port
+#   --allow-http       accept an http:// hub URL (nothing is encrypted)
 #   --interval MS      collector tick in ms (default 1000)
 #   --features LIST    CSV of gpu,system,temps,processes (default all)
 #   --uninstall        stop the service, remove the systemd unit + env + binary
@@ -34,6 +35,7 @@ set -euo pipefail
 HUB_URL=""
 TOKEN=""
 PIN=""
+ALLOW_HTTP=0
 INTERVAL_MS=1000
 FEATURES="gpu,system,temps,processes"
 UNINSTALL=0
@@ -63,6 +65,7 @@ while [[ $# -gt 0 ]]; do
     --url)        HUB_URL="$2"; shift 2 ;;
     --token)      TOKEN="$2"; shift 2 ;;
     --pin)        PIN="$2"; shift 2 ;;
+    --allow-http) ALLOW_HTTP=1; shift ;;
     --interval)   INTERVAL_MS="$2"; shift 2 ;;
     --features)   FEATURES="$2"; shift 2 ;;
     --uninstall)  UNINSTALL=1; shift ;;
@@ -70,7 +73,7 @@ while [[ $# -gt 0 ]]; do
     --no-ptrace)  PTRACE=0; shift ;;
     --no-hub-update) HUB_UPDATES=0; shift ;;
     --upgrade)    UPGRADE=1; shift ;;
-    -h|--help)    sed -n '2,29p' "$0" | sed 's/^# //; s/^#//'; exit 0 ;;
+    -h|--help)    sed -n '2,30p' "$0" | sed 's/^# //; s/^#//'; exit 0 ;;
     *)            die "Unknown flag: $1" ;;
   esac
 done
@@ -114,6 +117,8 @@ if [[ $UPGRADE -eq 1 ]]; then
   if [[ -z "$HUB_URL" ]]; then
     HUB_URL="$(env_get HUB_URL)"
     HUB_URL="${HUB_URL%/agent}"
+    # Same address as before: how to reach it was settled at install time.
+    ALLOW_HTTP=1
     PIN="${PIN:-$(env_get HUB_PIN)}"
   fi
   [[ -n "$HUB_URL" ]] || die "--upgrade: HUB_URL missing from ${ENV_FILE}, pass --url."
@@ -272,9 +277,16 @@ install -d -m 0755 -o "$SERVICE_USER" -g "$SERVICE_USER" "$INSTALL_DIR"
 HTTP_URL="${HUB_URL/#ws:/http:}"
 HTTP_URL="${HTTP_URL/#wss:/https:}"
 
+# Plain HTTP shows the code, the token and this very script to anyone on the
+# path, who can also change them: it has to be asked for.
+if [[ $ALLOW_HTTP -ne 1 && ! "$HTTP_URL" =~ ^(https://|http://(localhost|127\.0\.0\.1)([:/]|$)) ]]; then
+  die "${HTTP_URL} is not encrypted. Use the hub's https:// address (or its own HTTPS port with --pin), or add --allow-http on a network you trust."
+fi
+
 # With --pin, the hub is recognized by its public key instead of a
 # certificate authority: -k only skips the CA check, the pin still applies.
-CURL=(curl -fsSL)
+# --max-redirs 0: the code and the token only go to the address given here.
+CURL=(curl -fsSL --max-redirs 0)
 PIN_HINT=""
 HUB_CERT=""
 if [[ -n "$PIN" ]]; then

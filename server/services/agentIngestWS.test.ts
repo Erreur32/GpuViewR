@@ -342,6 +342,8 @@ for (const [why, code] of [['removed', 4001], ['rotated', 4001], ['disabled', 40
 
 test('authenticateAgent: a token rotated during the check is refused', async () => {
   const before = HostsRepo.findById(VALID_HOST_ID)!.token_hash;
+  // No fingerprint yet: the slow bcrypt path, the only one that can be overtaken.
+  HostsRepo.setTokenFingerprint(VALID_HOST_ID, '');
   const pending = authenticateAgent(VALID_TOKEN, VALID_HOST_ID);
   HostsRepo.update(VALID_HOST_ID, { token_hash: 'changed' });
   const r = await pending;
@@ -372,4 +374,17 @@ test('WS: repeated wrong tokens for one host end in HTTP 429', async () => {
     });
   }
   assert.equal(refused, 429);
+
+  // Same address, same host id, right token: never refused for the others.
+  const good = connectWithHeaders(VALID_TOKEN, VALID_HOST_ID);
+  await welcomed(good);
+  good.close();
+});
+
+test('token fingerprint: a rotated token is refused even though its fingerprint is stored', async () => {
+  const before = HostsRepo.findById(VALID_HOST_ID)!;
+  assert.ok(before.token_fp, 'kept after the first accepted connection');
+  HostsRepo.update(VALID_HOST_ID, { token_hash: await bcrypt.hash('another-token', 4) });
+  assert.equal((await authenticateAgent(VALID_TOKEN, VALID_HOST_ID)).reason, 'bad_token');
+  HostsRepo.update(VALID_HOST_ID, { token_hash: before.token_hash });
 });

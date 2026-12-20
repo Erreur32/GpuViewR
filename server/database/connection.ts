@@ -5,6 +5,7 @@ import { config } from '../config.js';
 import { logger } from '../utils/logger.js';
 import { ensureHostsSchema, HostsRepo, LOCAL_HOST_ID } from './models/Host.js';
 import { ensureApiTokensSchema } from './models/ApiToken.js';
+import { ensureAuthSchema } from './models/AuthTables.js';
 
 let db: Database.Database | null = null;
 
@@ -30,7 +31,10 @@ export function applySchema(database: Database.Database): void {
       password_hash TEXT NOT NULL,
       role TEXT NOT NULL DEFAULT 'user',
       created_at INTEGER NOT NULL,
-      token_version INTEGER NOT NULL DEFAULT 0
+      token_version INTEGER NOT NULL DEFAULT 0,
+      totp_secret TEXT,
+      totp_enabled_at INTEGER,
+      totp_last_step INTEGER
     );
 
     CREATE TABLE IF NOT EXISTS gpu_metrics (
@@ -68,6 +72,7 @@ export function applySchema(database: Database.Database): void {
   `);
   ensureHostsSchema(database);
   ensureApiTokensSchema(database);
+  ensureAuthSchema(database);
 }
 
 /**
@@ -92,19 +97,27 @@ export function runMigrations(database: Database.Database): void {
 
   migrateUtilizationNotNull(database);
   migrateMultiHost(database);
-  migrateUserTokenVersion(database);
+  migrateUserColumns(database);
 }
 
-/** v0.11.22: users.token_version, bumped on every password change and
- *  carried in the JWT so older tokens stop working. DEFAULT 0 matches
- *  tokens signed before the column existed (no `ver` claim reads as 0),
- *  so upgrading signs nobody out. */
-function migrateUserTokenVersion(database: Database.Database): void {
+/** Columns added to `users` since the first release:
+ *  - v0.11.22 token_version. Sessions live in their own table since v0.20.0,
+ *    it is still bumped so that going back to an older hub revokes its tokens.
+ *  - v0.20.0 totp_*: two-factor sign-in (services/twoFactor.ts). */
+function migrateUserColumns(database: Database.Database): void {
   const cols = database.prepare("PRAGMA table_info(users)").all() as Array<{ name: string }>;
   // Empty = no users table (partial schemas in migration tests).
-  if (cols.length > 0 && !cols.some((c) => c.name === 'token_version')) {
-    database.exec('ALTER TABLE users ADD COLUMN token_version INTEGER NOT NULL DEFAULT 0;');
-    logger.success('DB', 'users.token_version column added.');
+  if (cols.length === 0) return;
+  const added: ReadonlyArray<readonly [string, string]> = [
+    ['token_version', 'INTEGER NOT NULL DEFAULT 0'],
+    ['totp_secret', 'TEXT'],
+    ['totp_enabled_at', 'INTEGER'],
+    ['totp_last_step', 'INTEGER'],
+  ];
+  for (const [name, type] of added) {
+    if (cols.some((c) => c.name === name)) continue;
+    database.exec(`ALTER TABLE users ADD COLUMN ${name} ${type};`);
+    logger.success('DB', `users.${name} column added.`);
   }
 }
 
@@ -196,6 +209,7 @@ function migrateMultiHost(database: Database.Database): void {
   //  - v0.13.0 ips (JSON array of agent-reported LAN IPv4s) and
   //    remote_addr (where the agent connects from), for /api/v1/hosts.
   //  - v0.16.0 pending one-time enrollment code (services/enrollment.ts).
+  //  - v0.20.0 token_fp, quick check of an agent's token (same file).
   const nullableColumns: ReadonlyArray<readonly [string, 'INTEGER' | 'TEXT']> = [
     ['last_update_check_at', 'INTEGER'],
     ['last_update_pushed_at', 'INTEGER'],
@@ -205,6 +219,7 @@ function migrateMultiHost(database: Database.Database): void {
     ['remote_addr', 'TEXT'],
     ['enroll_hash', 'TEXT'],
     ['enroll_expires_at', 'INTEGER'],
+    ['token_fp', 'TEXT'],
   ];
   for (const [name, type] of nullableColumns) {
     if (!hostCols.some((c) => c.name === name)) {

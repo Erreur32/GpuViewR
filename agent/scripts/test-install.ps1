@@ -49,11 +49,13 @@ try {
   }
   $random = [guid]::NewGuid().ToString().ToUpper() + [guid]::NewGuid()
   $json = @{ ContentType = 'application/json'; Method = 'Post' }
-  $jwt = (Invoke-RestMethod "$base/api/auth/register" @json -Body (@{ username = 'admin'; password = $random; email = 'a@example.com' } | ConvertTo-Json)).token
-  $auth = @{ Authorization = "Bearer $jwt" }
-  $code = (Invoke-RestMethod "$base/api/hosts" @json -Headers $auth -Body '{"label":"win"}').code
+  # The session is a cookie, kept in $session.
+  Invoke-RestMethod "$base/api/auth/register" @json -SessionVariable session -Body (@{ username = 'admin'; password = $random } | ConvertTo-Json) | Out-Null
+  $code = (Invoke-RestMethod "$base/api/hosts" @json -WebSession $session -Body '{"label":"win"}').code
 
   Invoke-WebRequest "$base/install.ps1" -OutFile "$work\install.ps1" -UseBasicParsing
+  $refused = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$work\install.ps1" -Url 'http://hub.example.com:7510' -Token $code | Out-String
+  Check 'plain http is refused without -AllowHttp' ($LASTEXITCODE -ne 0 -and $refused -match 'is not encrypted')
   Check 'the installer succeeds' (Install '-Url', $base, '-Token', $code)
   Check 'the agent is connected' ([bool](Select-String $log -Pattern 'Hub welcomed' -Quiet))
 
@@ -92,16 +94,16 @@ Get-ChildItem 'HKLM:\SOFTWARE\Microsoft\DirectX' | Get-ItemProperty | Where-Obje
   Check 'a staged update is installed' ((Get-FileHash "$dir\agent.mjs").Hash -ne $hash)
 
   # HTTPS with the hub's pinned key, over the existing install.
-  $hosts = Invoke-RestMethod "$base/api/hosts" -Headers $auth
+  $hosts = Invoke-RestMethod "$base/api/hosts" -WebSession $session
   $pin = $hosts.agent_tls.pin; $id = $code.Split('.')[0]
-  $code = (Invoke-RestMethod "$base/api/hosts/$id/rotate-token" -Method Post -Headers $auth).code
+  $code = (Invoke-RestMethod "$base/api/hosts/$id/rotate-token" -Method Post -WebSession $session).code
   $tls = '-Url', 'https://127.0.0.1:3916', '-Token', $code
   Check 'a wrong pin is refused' (-not (Install ($tls + '-Pin', ('A' * 43 + '='))))
   Check 'the pinned install succeeds' (Install ($tls + '-Pin', $pin))
   Check 'the agent is connected over wss' ([bool](Select-String $log -Pattern 'Connecting to wss:' -Quiet) -and
     (Invoke-RestMethod "$base/api/health").hostsOnline -eq 1)
 
-  $code = (Invoke-RestMethod "$base/api/hosts/$id/rotate-token" -Method Post -Headers $auth).code
+  $code = (Invoke-RestMethod "$base/api/hosts/$id/rotate-token" -Method Post -WebSession $session).code
   Check 'install with -AsSystem' (Install '-Url', $base, '-Token', $code, '-AsSystem')
   Check 'it runs as SYSTEM' ((Get-AgentSid) -eq 'S-1-5-18')
 

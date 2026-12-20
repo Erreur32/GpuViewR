@@ -31,7 +31,7 @@ Besides the stored columns (`id`, `label`, `kind`, `status`, `agent_version`, `i
 |---|---|---|
 | `hostname` | | Real machine name reported by the agent (v0.13.0+). `null` when unknown, for example a Docker agent without the `/etc/hostname:/host/etc/hostname:ro` mount (or `AGENT_HOSTNAME` env). Older agents may report a container id. |
 | `ips` | 0.13.0 | LAN IPv4s of the machine, refreshed on every agent ping (15 s). Loopback, link-local, `172.17.x`, `docker0`, `br-*`, `veth*`, `virbr*` and Hyper-V / VirtualBox / VMware host-only adapters are left out. A Docker agent reads them from the host through `/host/proc/1/net`. `[]` until a v0.13.0+ agent connects. |
-| `remote_addr` | 0.13.0 | Address the agent's WebSocket comes from, as seen by the hub (first `X-Forwarded-For` hop behind a proxy). Fallback when `ips` is empty. |
+| `remote_addr` | 0.13.0 | Address the agent's WebSocket comes from, as seen by the hub (read from `X-Forwarded-For` behind a proxy declared in `TRUST_PROXY`). Fallback when `ips` is empty. |
 | `capabilities` | | Unchanged: the agent capabilities as a JSON **string**. |
 | `capabilities_object` | 0.13.0 | The same data as an object, `null` before the first hello. |
 

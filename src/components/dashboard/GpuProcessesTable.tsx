@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import i18n from '../../i18n';
+import { hubMessage } from '../../i18n/hubMessages';
 import { Cpu } from 'lucide-react';
 import { api } from '../../lib/api';
 import { pollWhileVisible } from '../../lib/poll';
@@ -73,7 +75,7 @@ export default function GpuProcessesTable({ gpuIndex, hostId, gpuUtilFallback = 
         const r = await api<ApiResp>(`/processes?gpu=${gpuIndex}&host=${encodeURIComponent(hostId)}`);
         if (cancelled) return;
         setData(r.processes);
-        setReason(r.reason ?? null);
+        setReason(r.reason ? hubMessage(r.reason, i18n.language) : null);
         setHidden(r.hidden ?? null);
         setError(false);
       } catch {

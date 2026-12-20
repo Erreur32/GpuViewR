@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import Database from 'better-sqlite3';
 import { _setDatabaseForTests, closeDatabase } from '../database/connection.js';
 import { UserRepository } from '../database/models/User.js';
-import { authService, canRegister, AccountChangeError, sessionEvents } from './authService.js';
-import jwt from 'jsonwebtoken';
-import { config } from '../config.js';
+import { authService, canRegister, AccountChangeError } from './authService.js';
+import { createSession, deleteSession, resolveSession, sessionEvents } from './sessionService.js';
+import { getDatabase } from '../database/connection.js';
 
 before(() => {
   const db = new Database(':memory:');
@@ -19,10 +19,27 @@ after(() => {
 
 beforeEach(() => {
   for (const u of UserRepository.findAll()) UserRepository.delete(u.id);
+  getDatabase().exec('DELETE FROM login_attempts');
 });
 
+const IP = '203.0.113.7';
+
+/** A registered account with an open session. */
+// No "password" in the test values: CodeQL would take the session token that
+// comes back for a password, and report its fast hash.
+async function signedIn(name: string, password: string) {
+  const user = await authService.register(name, password, { callerIsAdmin: false });
+  const token = createSession(user.id);
+  return { user, token, session: resolveSession(token)! };
+}
+
+/** HTTP status of a refused change, 0 when accepted. */
+async function status(p: Promise<unknown>): Promise<number> {
+  try { await p; return 0; } catch (e) { return e instanceof AccountChangeError ? e.status : -1; }
+}
+
 test('register: first user becomes admin', async () => {
-  const { user } = await authService.register('alice', 'password123');
+  const user = await authService.register('alice', 'password123');
   assert.equal(user.role, 'admin');
 });
 
@@ -36,7 +53,7 @@ test('register: second user (caller not admin) is rejected once an admin exists'
 
 test('register: an admin caller can create further accounts, as plain users', async () => {
   await authService.register('alice', 'password123');
-  const { user } = await authService.register('bob', 'password123', { callerIsAdmin: true });
+  const user = await authService.register('bob', 'password123', { callerIsAdmin: true });
   assert.equal(user.role, 'user');
 });
 
@@ -72,78 +89,75 @@ test('canRegister: closed once a user exists, unless the caller is an admin', ()
 });
 
 test('changePassword: right current password, new one works for login', async () => {
-  const { user } = await authService.register('pwuser', 'old-password-1', { callerIsAdmin: false });
-  const token = await authService.changePassword(user.id, 'old-password-1', 'new-password-2');
-  assert.ok(authService.verifyToken(token));
-  await assert.rejects(authService.login('pwuser', 'old-password-1'));
-  assert.ok((await authService.login('pwuser', 'new-password-2')).token);
+  const { session } = await signedIn('pwuser', 'old-password-1');
+  await authService.changePassword(session, 'old-password-1', 'new-password-2', IP);
+  await assert.rejects(authService.login('pwuser', 'old-password-1', IP));
+  assert.ok('token' in (await authService.login('pwuser', 'new-password-2', IP)));
 });
 
 test('changePassword: wrong current, too short, unchanged or unknown account are refused', async () => {
-  const { user } = await authService.register('pwuser', 'old-password-1', { callerIsAdmin: false });
-  const status = async (p: Promise<unknown>) => {
-    try { await p; return 0; } catch (e) { return e instanceof AccountChangeError ? e.status : -1; }
-  };
-  assert.equal(await status(authService.changePassword(user.id, 'wrong-password', 'new-password-2')), 403);
-  assert.equal(await status(authService.changePassword(user.id, 'old-password-1', 'short')), 400);
-  assert.equal(await status(authService.changePassword(user.id, 'old-password-1', 'old-password-1')), 400);
-  assert.equal(await status(authService.changePassword(9999, 'old-password-1', 'new-password-2')), 404);
-  assert.ok((await authService.login('pwuser', 'old-password-1')).token, 'unchanged after refusals');
+  const { session } = await signedIn('pwuser', 'old-password-1');
+  assert.equal(await status(authService.changePassword(session, 'wrong-password', 'new-password-2', IP)), 403);
+  assert.equal(await status(authService.changePassword(session, 'old-password-1', 'short', IP)), 400);
+  assert.equal(await status(authService.changePassword(session, 'old-password-1', 'old-password-1', IP)), 400);
+  assert.equal(await status(authService.changePassword({ ...session, id: 9999 }, 'old-password-1', 'new-password-2', IP)), 404);
+  assert.ok('token' in (await authService.login('pwuser', 'old-password-1', IP)), 'unchanged after refusals');
 });
 
-test('changeUsername: renamed account logs in under the new name, token carries it', async () => {
-  const { user } = await authService.register('olduser', 'password-123', { callerIsAdmin: false });
-  const r = await authService.changeUsername(user.id, 'password-123', '  newuser  ');
-  assert.equal(r.user.username, 'newuser');
-  assert.equal(authService.verifyToken(r.token)?.username, 'newuser');
-  await assert.rejects(authService.login('olduser', 'password-123'));
-  assert.equal((await authService.login('newuser', 'password-123')).user.id, user.id);
+test('changeUsername: renamed account logs in under the new name, open sessions show it', async () => {
+  const { user, token, session } = await signedIn('olduser', 'correct-horse-1');
+  assert.equal((await authService.changeUsername(session, 'correct-horse-1', '  newuser  ', IP)).username, 'newuser');
+  assert.equal(resolveSession(token)?.username, 'newuser');
+  await assert.rejects(authService.login('olduser', 'correct-horse-1', IP));
+  const again = await authService.login('newuser', 'correct-horse-1', IP);
+  assert.equal('user' in again && again.user.id, user.id);
 });
 
-test('changeUsername: wrong password, too short, unchanged, taken or unknown account are refused', async () => {
-  const { user } = await authService.register('olduser', 'password-123', { callerIsAdmin: false });
-  await authService.register('taken', 'password-123', { callerIsAdmin: true });
-  const status = async (p: Promise<unknown>) => {
-    try { await p; return 0; } catch (e) { return e instanceof AccountChangeError ? e.status : -1; }
-  };
-  assert.equal(await status(authService.changeUsername(user.id, 'wrong-password', 'newuser')), 403);
-  assert.equal(await status(authService.changeUsername(user.id, 'password-123', 'ab')), 400);
-  assert.equal(await status(authService.changeUsername(user.id, 'password-123', 'olduser')), 400);
-  assert.equal(await status(authService.changeUsername(user.id, 'password-123', 'evil\n[INFO] forged')), 400);
-  assert.equal(await status(authService.changeUsername(user.id, 'password-123', 'taken')), 409);
-  assert.equal(await status(authService.changeUsername(9999, 'password-123', 'newuser')), 404);
+test('changeUsername: wrong password, too short, unchanged, forged, taken or unknown account are refused', async () => {
+  const { user, session } = await signedIn('olduser', 'correct-horse-1');
+  await authService.register('taken', 'correct-horse-1', { callerIsAdmin: true });
+  const rename = (password: string, name: string, who = session) => status(authService.changeUsername(who, password, name, IP));
+  assert.equal(await rename('wrong-password', 'newuser'), 403);
+  assert.equal(await rename('correct-horse-1', 'ab'), 400);
+  assert.equal(await rename('correct-horse-1', 'olduser'), 400);
+  assert.equal(await rename('correct-horse-1', 'evil\n[INFO] forged'), 400);
+  assert.equal(await rename('correct-horse-1', 'taken'), 409);
+  assert.equal(await rename('correct-horse-1', 'newuser', { ...session, id: 9999 }), 404);
   assert.equal(UserRepository.findById(user.id)?.username, 'olduser', 'unchanged after refusals');
 });
 
-test('verifyToken: a password change revokes older tokens, a rename does not', async () => {
-  const { user, token: before } = await authService.register('sess', 'password-123', { callerIsAdmin: false });
-  const { token: renamed } = await authService.changeUsername(user.id, 'password-123', 'sess2');
-  assert.equal(authService.verifyToken(before)?.username, 'sess2', 'rename keeps sessions, name read from the row');
-  const after = await authService.changePassword(user.id, 'password-123', 'password-456');
-  assert.equal(authService.verifyToken(before), null);
-  assert.equal(authService.verifyToken(renamed), null);
-  assert.equal(authService.verifyToken(after)?.sub, user.id);
+test('sessions: a password change closes the others and keeps this one', async () => {
+  const { user, token, session } = await signedIn('sess', 'correct-horse-1');
+  const other = createSession(user.id);
+  await authService.changePassword(session, 'correct-horse-1', 'password-456', IP);
+  assert.equal(resolveSession(other), null);
+  assert.equal(resolveSession(token)?.id, user.id);
 });
 
-test('verifyToken: legacy token without ver is accepted until the first password change; deleted account is refused', async () => {
-  const { user } = await authService.register('legacy', 'password-123', { callerIsAdmin: false });
-  const legacy = jwt.sign({ sub: user.id, username: 'legacy', role: user.role }, config.jwtSecret, { expiresIn: '1h' });
-  assert.equal(authService.verifyToken(legacy)?.sub, user.id);
-  const fresh = await authService.changePassword(user.id, 'password-123', 'password-456');
-  assert.equal(authService.verifyToken(legacy), null);
+test('sessions: signing out, expiry and a deleted account end them; the token is not in the database', async () => {
+  const { user, token, session } = await signedIn('sess', 'correct-horse-1');
+  assert.notEqual(session.sessionId, token);
+  deleteSession(session);
+  assert.equal(resolveSession(token), null);
+
+  const expired = createSession(user.id);
+  getDatabase().prepare('UPDATE sessions SET expires_at = ?').run(Date.now() - 1);
+  assert.equal(resolveSession(expired), null);
+
+  const orphan = createSession(user.id);
   UserRepository.delete(user.id);
-  assert.equal(authService.verifyToken(fresh), null);
+  assert.equal(resolveSession(orphan), null);
 });
 
 test('sessionEvents: a password change emits revoked with the user id, a rename does not', async () => {
-  const { user } = await authService.register('evt', 'password-123', { callerIsAdmin: false });
+  const { user, session } = await signedIn('evt', 'correct-horse-1');
   const seen: number[] = [];
   const onRevoked = (id: number) => seen.push(id);
   sessionEvents.on('revoked', onRevoked);
   try {
-    await authService.changeUsername(user.id, 'password-123', 'evt2');
+    await authService.changeUsername(session, 'correct-horse-1', 'evt2', IP);
     assert.deepEqual(seen, []);
-    await authService.changePassword(user.id, 'password-123', 'password-456');
+    await authService.changePassword(session, 'correct-horse-1', 'password-456', IP);
     assert.deepEqual(seen, [user.id]);
   } finally {
     sessionEvents.off('revoked', onRevoked);

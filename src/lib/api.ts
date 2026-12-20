@@ -1,32 +1,24 @@
+import i18n from '../i18n';
+import { hubMessage } from '../i18n/hubMessages';
+import { askPassword } from '../store/passwordPromptStore';
+
 const BASE = '/api';
 
 export class ApiError extends Error {
-  constructor(public status: number, message: string) {
+  constructor(public status: number, message: string, public code?: string) {
     super(message);
   }
 }
 
-function authHeader(): Record<string, string> {
-  const token = localStorage.getItem('gpuviewr.token') || '';
-  return token ? { Authorization: `Bearer ${token}` } : {};
-}
+/** Who was signed in, kept so a reload doesn't flash the login page. Holds no
+ *  secret: the session is an HttpOnly cookie scripts can't read. */
+export const USER_KEY = 'gpuviewr.user';
 
-/** Handle a 401 from an authenticated route: clear the stored
- *  token + user, then redirect to /login?expired=1 so the login
- *  page can surface a "session expired" banner.
- *
- *  Skipped for /auth/* paths — those legitimately return 401 on
- *  wrong credentials, and the login form must show the error inline
- *  instead of looping back to itself.
- */
-function handleUnauthorized(path: string): void {
-  if (path.startsWith('/auth/')) return;
-  if (!localStorage.getItem('gpuviewr.token')) return;
-  localStorage.removeItem('gpuviewr.token');
-  localStorage.removeItem('gpuviewr.user');
-  // Full assign (not pushState) so the auth store re-hydrates from
-  // the now-empty localStorage on the next mount. ?expired=1 is read
-  // by the login page to render the banner.
+/** The hub says the session is over: back to the login page, with a banner.
+ *  A full page load, so every store starts from scratch. */
+function backToLogin(): void {
+  if (!localStorage.getItem(USER_KEY)) return;
+  localStorage.removeItem(USER_KEY);
   if (globalThis.location.pathname !== '/login') {
     globalThis.location.assign('/login?expired=1');
   }
@@ -40,7 +32,6 @@ export async function api<T = unknown>(
     ...init,
     headers: {
       'Content-Type': 'application/json',
-      ...authHeader(),
       ...init.headers,
     },
   });
@@ -51,9 +42,10 @@ export async function api<T = unknown>(
   } catch {
     // Non-JSON body (e.g. an HTML 502 from a reverse proxy): fall back to the status.
   }
-  if (!res.ok) {
-    if (res.status === 401) handleUnauthorized(path);
-    throw new ApiError(res.status, data?.error || res.statusText);
-  }
-  return data as T;
+  if (res.ok) return data as T;
+  if (data?.code === 'SIGNED_OUT') backToLogin();
+  // The hub wants the password typed again first: ask, then send it once more.
+  if (data?.code === 'PASSWORD_REQUIRED' && (await askPassword())) return api<T>(path, init);
+  const reason = data?.error || res.statusText || `HTTP ${res.status}`;
+  throw new ApiError(res.status, hubMessage(reason, i18n.language), data?.code);
 }

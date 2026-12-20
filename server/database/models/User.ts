@@ -7,6 +7,10 @@ export interface User {
   role: 'admin' | 'user';
   created_at: number;
   token_version: number;
+  /** Encrypted (utils/atRestCrypto.ts). Set but not enabled = setup under way. */
+  totp_secret: string | null;
+  totp_enabled_at: number | null;
+  totp_last_step: number | null;
 }
 
 export const UserRepository = {
@@ -39,7 +43,7 @@ export const UserRepository = {
     return this.findById(Number(info.lastInsertRowid))!;
   },
 
-  /** Also bumps token_version, which revokes every token signed before. */
+  /** Also bumps token_version (see migrateUserColumns). Sessions are closed by the caller. */
   updatePassword(id: number, passwordHash: string): void {
     getDatabase()
       .prepare('UPDATE users SET password_hash = ?, token_version = token_version + 1 WHERE id = ?')

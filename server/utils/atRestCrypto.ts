@@ -1,5 +1,6 @@
 // At-rest encryption for exporter secrets (MQTT password, InfluxDB token,
-// Telegram bot token) stored in the app_config table. AES-256-GCM with a key
+// Telegram bot token) stored in the app_config table, and for two-factor
+// secrets (users.totp_secret). AES-256-GCM with a key
 // derived from ENCRYPTION_KEY if set, else JWT_SECRET (already required in
 // production, so this works with zero new required config).
 //
@@ -12,8 +13,8 @@
 // material makes previously-encrypted secrets undecryptable (decrypt()
 // falls back to '' and logs a warning rather than throwing) — the admin
 // re-enters them in Settings. No crash, no data loss beyond those three
-// fields. Setting a dedicated ENCRYPTION_KEY decouples this from JWT_SECRET
-// rotations done for auth reasons.
+// fields. A two-factor secret lost that way leaves the recovery
+// codes working (services/twoFactor.ts).
 
 import { createCipheriv, createDecipheriv, randomBytes, scryptSync } from 'node:crypto';
 import { config } from '../config.js';
@@ -27,11 +28,7 @@ let cachedKey: Buffer | null = null;
 
 function getKey(): Buffer {
   if (!cachedKey) {
-    // Prefer a dedicated ENCRYPTION_KEY (decouples secret-at-rest
-    // encryption from JWT signing, so rotating JWT_SECRET for an auth
-    // reason doesn't collaterally break decryption of stored exporter
-    // secrets). Falls back to jwtSecret when unset — no existing
-    // install needs a new env var to keep working.
+    // ENCRYPTION_KEY when set, else JWT_SECRET: no install needs a new env var.
     const material = config.encryptionKey || config.jwtSecret;
     cachedKey = scryptSync(material, KEY_SALT, 32);
   }

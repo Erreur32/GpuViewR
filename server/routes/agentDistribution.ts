@@ -8,12 +8,13 @@
 // design URL; the actual auth is the agent token issued out-of-band
 // via the admin UI, not access to the script.
 
-import { Router } from 'express';
+import { Router, type Request } from 'express';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { getPublicUrl } from '../config.js';
 import { logger } from '../utils/logger.js';
+import { requestOrigin } from '../utils/requestOrigin.js';
 import { installLimiter } from '../middleware/rateLimit.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -40,11 +41,8 @@ if (!fs.existsSync(BUNDLE_PATH)) {
 
 const router = Router();
 
-function resolveHubUrl(req: { protocol: string; get: (h: string) => string | undefined }): string {
-  const publicUrl = getPublicUrl();
-  if (publicUrl) return publicUrl.replace(/\/$/, '');
-  const host = req.get('host') ?? 'localhost';
-  return `${req.protocol}://${host}`;
+function resolveHubUrl(req: Request): string {
+  return getPublicUrl().replace(/\/$/, '') || requestOrigin(req);
 }
 
 router.get('/install.sh', installLimiter, (req, res) => {

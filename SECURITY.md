@@ -52,6 +52,8 @@ Out of scope:
 
 - Always set a strong, random `JWT_SECRET` (the container refuses to
   start without one).
+- Turn on two-factor sign-in, and declare your reverse proxy in
+  `TRUST_PROXY` so that the sign-in lockout counts real addresses.
 - Run the dashboard behind HTTPS (reverse proxy: Caddy, Traefik,
   nginx, Nginx Proxy Manager).
 - Restrict access to the `/metrics` endpoint at the proxy layer if

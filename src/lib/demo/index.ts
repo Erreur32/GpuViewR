@@ -12,10 +12,8 @@ export function bootstrapDemo(): void {
   installMockFetch();
   installMockWebSocket();
   // Auto-login so the public demo skips the login screen entirely.
-  // The token is purely cosmetic — the mock fetch ignores it.
   try {
-    if (!localStorage.getItem('gpuviewr.token')) {
-      localStorage.setItem('gpuviewr.token', 'demo.token');
+    if (!localStorage.getItem('gpuviewr.user')) {
       localStorage.setItem('gpuviewr.user', JSON.stringify({ id: 1, username: 'demo', role: 'admin' }));
     }
   } catch {

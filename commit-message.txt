@@ -1,7 +1,6 @@
-release: v0.19.1 Windows process list with an NVIDIA card
+release: v0.20.0 safer sign-in, two-factor, agent access
 
-- agent: tie processes to the NVIDIA card by vendor and name (DirectX
-  registry key) when nvidia-smi lists no process for the agent's account
-- agent: warn when GPU processes can't be attributed to a card
-- ci: check the adapter ids on the Windows runner
-- deps: semver 7.8.6 and minor updates
+- Compose examples and README checked and completed (TRUST_PROXY, PUBLIC_URL,
+  HTTPS port for agents)
+- Settings missing from the compose file are marked in the docs
+- Lost password command fixed: the image has no npx

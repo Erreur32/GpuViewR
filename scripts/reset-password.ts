@@ -9,6 +9,7 @@
  *   tsx scripts/reset-password.ts --list
  *   tsx scripts/reset-password.ts <username>                 # prompts for new password
  *   tsx scripts/reset-password.ts <username> --password=...  # non-interactive
+ *   tsx scripts/reset-password.ts <username> --disable-2fa   # lost phone, password unchanged
  *
  * Honors DATA_DIR from .env so it operates on the same SQLite file the
  * server uses (production or dev). Run it on the host that has the DB.
@@ -18,19 +19,24 @@ import { Writable } from 'node:stream';
 import { initializeDatabase, closeDatabase } from '../server/database/connection.js';
 import { UserRepository } from '../server/database/models/User.js';
 import { authService } from '../server/services/authService.js';
+import { clearAccountFailures } from '../server/services/loginGuard.js';
+import { deleteUserSessions } from '../server/services/sessionService.js';
+import { hasTwoFactor, removeTwoFactor } from '../server/services/twoFactor.js';
 
 interface Args {
   list: boolean;
   username: string | null;
   password: string | null;
   help: boolean;
+  disable2fa: boolean;
 }
 
 function parseArgs(argv: string[]): Args {
-  const out: Args = { list: false, username: null, password: null, help: false };
+  const out: Args = { list: false, username: null, password: null, help: false, disable2fa: false };
   for (const a of argv) {
     if (a === '--list' || a === '-l') out.list = true;
     else if (a === '--help' || a === '-h') out.help = true;
+    else if (a === '--disable-2fa') out.disable2fa = true;
     else if (a.startsWith('--password=')) out.password = a.slice('--password='.length);
     else if (!a.startsWith('-') && out.username === null) out.username = a;
   }
@@ -44,12 +50,18 @@ Usage:
   tsx scripts/reset-password.ts --list
   tsx scripts/reset-password.ts <username>
   tsx scripts/reset-password.ts <username> --password=<new-password>
+  tsx scripts/reset-password.ts <username> --disable-2fa
 
 Options:
   -l, --list                List all users (id, username, role).
       --password=<value>    Provide the new password non-interactively
                             (visible in shell history — prefer the prompt).
+      --disable-2fa         Turn off two-factor sign-in (lost phone and
+                            recovery codes). The password stays as it is
+                            unless --password is given too.
   -h, --help                Show this help.
+
+The account is signed out everywhere and any sign-in lockout is lifted.
 `);
 }
 
@@ -77,6 +89,11 @@ function promptHidden(question: string): Promise<string> {
     });
     muted = true;
   });
+}
+
+function signOutAndUnlock(userId: number, username: string): void {
+  deleteUserSessions(userId);
+  clearAccountFailures(userId, username);
 }
 
 async function main(): Promise<void> {
@@ -115,6 +132,15 @@ async function main(): Promise<void> {
       return;
     }
 
+    if (args.disable2fa) {
+      removeTwoFactor(user.id);
+      process.stdout.write(`ok: two-factor sign-in is off for "${user.username}".\n`);
+      if (!args.password) {
+        signOutAndUnlock(user.id, user.username);
+        return;
+      }
+    }
+
     let newPassword = args.password;
     if (!newPassword) {
       if (!process.stdin.isTTY) {
@@ -140,7 +166,11 @@ async function main(): Promise<void> {
 
     const hash = await authService.hashPassword(newPassword);
     UserRepository.updatePassword(user.id, hash);
+    signOutAndUnlock(user.id, user.username);
     process.stdout.write(`ok: password updated for "${user.username}" (id ${user.id}, role ${user.role}).\n`);
+    if (!args.disable2fa && hasTwoFactor(user)) {
+      process.stdout.write('note: two-factor sign-in is still on. Lost the phone? Run again with --disable-2fa.\n');
+    }
   } finally {
     closeDatabase();
   }

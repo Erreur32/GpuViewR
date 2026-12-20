@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { requireAuth, requireAdmin } from '../middleware/auth.js';
 import { exportService, type ExporterKind } from '../services/exportService.js';
 import { getPublicUrl } from '../config.js';
+import { requestOrigin } from '../utils/requestOrigin.js';
 
 const router = Router();
 
@@ -17,7 +18,7 @@ router.get('/info', requireAuth, (req, res) => {
   // Prefer an explicitly configured PUBLIC_URL (handles reverse proxies),
   // otherwise build one from the inbound request so the panel shows the URL
   // the user is actually hitting.
-  const origin = getPublicUrl() || `${req.protocol}://${req.get('host') ?? ''}`;
+  const origin = getPublicUrl() || requestOrigin(req);
   res.json(exportService.getDispatchInfo(origin));
 });
 

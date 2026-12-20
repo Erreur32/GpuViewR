@@ -13,6 +13,8 @@ import { config, getPublicUrl } from './config.js';
 import { initializeDatabase, closeDatabase } from './database/connection.js';
 import { logger } from './utils/logger.js';
 import { errorHandler } from './middleware/errorHandler.js';
+import { requireSameOrigin } from './middleware/sameOrigin.js';
+import { isTrustedProxy, warnUndeclaredProxy } from './utils/clientIp.js';
 import { apiLimiter, authLimiter, metricsLimiter } from './middleware/rateLimit.js';
 import { startRetentionJob } from './services/retentionJob.js';
 import { processHistory } from './services/processHistory.js';
@@ -115,9 +117,10 @@ async function bootstrap(): Promise<void> {
       crossOriginEmbedderPolicy: false,
     }),
   );
-  // Trust the first proxy hop (typical reverse-proxy setup) so that
-  // express-rate-limit and req.ip use X-Forwarded-For correctly.
-  app.set('trust proxy', 1);
+  // req.ip (rate limits, sign-in lockout) only follows X-Forwarded-For
+  // through declared proxies: believing any caller let it change address
+  // on every request and never be limited.
+  app.set('trust proxy', isTrustedProxy);
   // CORS: in production the frontend is served by Express itself, so
   // browsers never need cross-origin requests. We restrict CORS to the
   // configured public URL (if any) and explicitly allow Vite's dev
@@ -147,7 +150,8 @@ async function bootstrap(): Promise<void> {
   app.use(compression());
   app.use(express.json({ limit: '256kb' }));
 
-  app.use('/api', apiLimiter);
+  app.use((req, _res, next) => { warnUndeclaredProxy(req); next(); });
+  app.use('/api', apiLimiter, requireSameOrigin);
   app.use('/api/health', healthRoutes);
   app.use('/api/auth', authLimiter, authRoutes);
   app.use('/api/gpu', gpuRoutes);
@@ -320,7 +324,7 @@ function printBoot(): void {
     backendApi,
     websocket: wsUrl,
     features: [
-      'Authentication (JWT + bcryptjs)',
+      'Sign-in with optional two-factor',
       'Live GPU streaming (WebSocket)',
       'Multi-GPU + 5 themes + arc/bar gauges',
       'Alerts engine (sustain + cooldown)',

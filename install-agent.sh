@@ -28,6 +28,7 @@ fi
 HUB_HTTP=""
 TOKEN_COMPOSITE=""
 PIN=""
+ALLOW_HTTP=0
 BRANCH="${GPUVIEWR_BRANCH:-main}"
 RAW_URL="https://raw.githubusercontent.com/Erreur32/GpuViewR/${BRANCH}"
 FORCE=0
@@ -38,14 +39,16 @@ while [ $# -gt 0 ]; do
     --hub)        HUB_HTTP="$2"; shift 2 ;;
     --token)      TOKEN_COMPOSITE="$2"; shift 2 ;;
     --pin)        PIN="$2"; shift 2 ;;
+    --allow-http) ALLOW_HTTP=1; shift ;;
     --branch)     BRANCH="$2"; RAW_URL="https://raw.githubusercontent.com/Erreur32/GpuViewR/${BRANCH}"; shift 2 ;;
     --force)      FORCE=1; shift ;;
     -h|--help)
       echo "Usage: $0 --hub <url> --token <host_id>.<secret>"
-      echo "  --hub URL       e.g. http://hub.example.com:7510"
+      echo "  --hub URL       e.g. https://hub.example.com"
       echo "  --token TOKEN   composite token shown by the hub UI"
       echo "                  (format: <uuid>.<opaque-secret>)"
       echo "  --pin PIN       public key of the hub, for its own HTTPS port"
+      echo "  --allow-http    accept an http:// hub URL (nothing is encrypted)"
       echo "  --branch NAME   override GitHub branch (default: main)"
       echo "  --force         skip the cross-mode guard (systemd agent already on this host)"
       exit 0 ;;
@@ -112,6 +115,14 @@ case "$HUB_HTTP" in
 esac
 # Strip trailing /agent if user already wrote it once (re-add cleanly)
 HUB_WS="${HUB_WS//\/agent\/agent/\/agent}"
+# Plain HTTP shows the code and the token to anyone on the path: it has to be
+# asked for. An install that already has its .env keeps its address.
+if [ "$ALLOW_HTTP" != "1" ] && [[ ! "$HUB_WS" =~ ^(wss://|ws://(localhost|127\.0\.0\.1)[:/]) ]]; then
+  echo -e "${RED}Error:${R} ${HUB_HTTP} is not encrypted."
+  echo -e "  Use the hub's https:// address (or its own HTTPS port with ${C}--pin${R}),"
+  echo -e "  or add ${C}--allow-http${R} on a network you trust."
+  exit 1
+fi
 
 # ── Vendor detection ─────────────────────────────────────────────────────────
 # AMD GPU metrics only need the amdgpu kernel driver (the agent reads
@@ -194,6 +205,7 @@ curl -fsSL -o docker-compose.yaml \
 # ── .env (idempotent — keep existing) ────────────────────────────────────────
 if [ ! -f .env ]; then
   HUB_BASE="${HUB_WS/#ws/http}"; HUB_BASE="${HUB_BASE%/agent}"
+  # No -L: the code only goes to the address given here.
   CURL=(curl -fsS)
   HUB_CERT=""
   if [ -n "$PIN" ]; then

@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { requireAuth, requireAdmin } from '../middleware/auth.js';
+import { requireAuth, requireAdmin, requireRecentPassword } from '../middleware/auth.js';
 import { ApiTokenRepo, MAX_API_TOKENS } from '../database/models/ApiToken.js';
 import { accessSettings } from '../services/accessSettings.js';
 import { MCP_TOOLS } from '../services/mcpServer.js';
@@ -35,7 +35,7 @@ router.put('/', (req, res) => {
   res.json({ api_enabled: accessSettings.isEnabled('api'), mcp_enabled: accessSettings.isEnabled('mcp') });
 });
 
-router.post('/tokens', (req, res) => {
+router.post('/tokens', requireRecentPassword, (req, res) => {
   const name = typeof req.body?.name === 'string' ? req.body.name.trim() : '';
   // No control characters: the name is written to the hub log.
   if (name === '' || name.length > NAME_MAX || /\p{Cc}/u.test(name)) {

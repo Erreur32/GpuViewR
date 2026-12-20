@@ -1,16 +1,18 @@
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Check, Eye, EyeOff, KeyRound, UserRound } from "lucide-react";
+import { KeyRound, UserRound } from "lucide-react";
 import { api } from "../../lib/api";
 import { notify } from "../../store/toastStore";
 import { useAuthStore, type AuthUser } from "../../store/authStore";
+import { Field, Footer, Panel, SecretInput, useAccountSubmit } from "./_accountParts";
+import TwoFactorPanel from "./TwoFactorPanel";
 
 const MIN_PASSWORD = 8;
 const MIN_USERNAME = 3;
 
 /** Settings > General > User: the signed-in user renames their account
- *  or changes their password. Both are gated on the current password;
- *  the hub returns a fresh token each time. */
+ *  or changes their password (both gated on the current one), and turns
+ *  two-factor sign-in on or off. */
 export default function AccountSettings() {
   const { t } = useTranslation();
   const username = useAuthStore((s) => s.user?.username) ?? "";
@@ -28,35 +30,9 @@ export default function AccountSettings() {
         <UsernameForm username={username} />
         <PasswordForm username={username} />
       </div>
+      <TwoFactorPanel />
     </section>
   );
-}
-
-function saveSession(token: string, user?: AuthUser) {
-  localStorage.setItem("gpuviewr.token", token);
-  if (user) localStorage.setItem("gpuviewr.user", JSON.stringify(user));
-  useAuthStore.setState(user ? { token, user } : { token });
-}
-
-/** Shared busy/error plumbing of the two forms: `run` only fires when
- *  `canSubmit`, and a thrown error lands in `error`. */
-function useAccountSubmit(canSubmit: boolean, run: () => Promise<void>) {
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const submit = async (e: FormEvent) => {
-    e.preventDefault();
-    if (!canSubmit || busy) return;
-    setBusy(true);
-    setError(null);
-    try {
-      await run();
-    } catch (err) {
-      setError((err as Error).message);
-    } finally {
-      setBusy(false);
-    }
-  };
-  return { busy, error, submit };
 }
 
 function UsernameForm({ username }: Readonly<{ username: string }>) {
@@ -71,11 +47,11 @@ function UsernameForm({ username }: Readonly<{ username: string }>) {
   const valid = current !== "" && trimmed.length >= MIN_USERNAME && trimmed !== username;
 
   const { busy, error, submit } = useAccountSubmit(valid, async () => {
-    const r = await api<{ token: string; user: AuthUser }>("/auth/username", {
+    const r = await api<{ user: AuthUser }>("/auth/username", {
       method: "POST",
       body: JSON.stringify({ current_password: current, new_username: trimmed }),
     });
-    saveSession(r.token, r.user);
+    useAuthStore.getState().setUser(r.user);
     setName("");
     setCurrent("");
     notify("success", t("settings.username_title"), t("settings.username_done", { user: r.user.username }));
@@ -119,11 +95,10 @@ function PasswordForm({ username }: Readonly<{ username: string }>) {
   const valid = current !== "" && next.length >= MIN_PASSWORD && next !== current && confirm === next;
 
   const { busy, error, submit } = useAccountSubmit(valid, async () => {
-    const r = await api<{ token: string }>("/auth/password", {
+    await api("/auth/password", {
       method: "POST",
       body: JSON.stringify({ current_password: current, new_password: next }),
     });
-    saveSession(r.token);
     setCurrent("");
     setNext("");
     setConfirm("");
@@ -151,81 +126,6 @@ function PasswordForm({ username }: Readonly<{ username: string }>) {
       </Field>
       <Footer busy={busy} canSubmit={valid && !busy} error={error} label={t("settings.password_submit")} />
     </Panel>
-  );
-}
-
-function Panel({ icon, title, onSubmit, children }: Readonly<{
-  icon: ReactNode;
-  title: string;
-  onSubmit: (e: FormEvent) => void;
-  children: ReactNode;
-}>) {
-  return (
-    <form
-      onSubmit={onSubmit}
-      className="rounded-xl p-4 flex flex-col gap-3"
-      style={{ border: "1px solid var(--gv-border)", background: "color-mix(in srgb, var(--gv-text) 3%, transparent)" }}
-    >
-      <h3 className="text-sm font-semibold flex items-center gap-2">{icon} {title}</h3>
-      {children}
-    </form>
-  );
-}
-
-function Field({ id, label, hint, ok, children }: Readonly<{
-  id: string;
-  label: string;
-  hint?: string | null;
-  ok?: string | null;
-  children: ReactNode;
-}>) {
-  return (
-    <div className="space-y-1">
-      <label htmlFor={id} className="block text-xs font-medium" style={{ color: "var(--gv-text-muted)" }}>
-        {label}
-      </label>
-      {children}
-      {hint && <p className="text-xs" style={{ color: "var(--gv-warn)" }}>{hint}</p>}
-      {!hint && ok && (
-        <p className="text-xs flex items-center gap-1" style={{ color: "var(--gv-ok)" }}>
-          <Check className="w-3.5 h-3.5" /> {ok}
-        </p>
-      )}
-    </div>
-  );
-}
-
-function SecretInput({ id, value, onChange, autoComplete }: Readonly<{
-  id: string;
-  value: string;
-  onChange: (v: string) => void;
-  autoComplete: string;
-}>) {
-  const { t } = useTranslation();
-  const [revealed, setRevealed] = useState(false);
-  return (
-    <div className="relative">
-      <input
-        id={id}
-        type={revealed ? "text" : "password"}
-        className="input pr-10"
-        value={value}
-        autoComplete={autoComplete}
-        spellCheck={false}
-        maxLength={256}
-        onChange={(e) => onChange(e.target.value)}
-      />
-      <button
-        type="button"
-        onClick={() => setRevealed((v) => !v)}
-        aria-label={revealed ? t("settings.password_hide") : t("settings.password_show")}
-        aria-pressed={revealed}
-        className="absolute top-1/2 right-2 -translate-y-1/2 p-1 rounded hover:bg-[var(--gv-surface)] transition-colors"
-        style={{ color: "var(--gv-text-muted)" }}
-      >
-        {revealed ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-      </button>
-    </div>
   );
 }
 
@@ -262,23 +162,6 @@ function StrengthBar({ value }: Readonly<{ value: string }>) {
       <span className="text-[11px] w-14 text-right" style={{ color: STRENGTH_COLORS[score] }}>
         {t(STRENGTH_LABELS[score])}
       </span>
-    </div>
-  );
-}
-
-function Footer({ busy, canSubmit, error, label }: Readonly<{
-  busy: boolean;
-  canSubmit: boolean;
-  error: string | null;
-  label: string;
-}>) {
-  const { t } = useTranslation();
-  return (
-    <div className="mt-auto pt-1 flex flex-wrap items-center justify-end gap-3">
-      {error && <span className="text-xs mr-auto" style={{ color: "var(--gv-danger)" }}>{error}</span>}
-      <button type="submit" className="btn-primary text-sm" disabled={!canSubmit}>
-        {busy ? t("common.loading") : label}
-      </button>
     </div>
   );
 }
