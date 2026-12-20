@@ -1,5 +1,7 @@
-release: v0.20.1 alert history for administrators only, two-factor field
+release: v0.20.2 AppArmor and Docker agents, agent signed by hand
 
-- Only an administrator can delete alert events
-- Two-factor sign-in: the cursor goes back to the field after a refused code,
-  and the message says that a code works only once
+- Docker agents: the compose files set apparmor:unconfined on the agent, so it
+  can read the processes started directly on the host
+- The help about processes hidden by AppArmor gives the lines to copy
+- INSTALL.md: pid: host in the NVIDIA compose example
+- Agent updates are signed by the owner, the key is no longer on GitHub
