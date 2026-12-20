@@ -1,6 +1,5 @@
-release: v0.20.0 safer sign-in, two-factor, agent access
+release: v0.20.1 alert history for administrators only, two-factor field
 
-- Compose examples and README checked and completed (TRUST_PROXY, PUBLIC_URL,
-  HTTPS port for agents)
-- Settings missing from the compose file are marked in the docs
-- Lost password command fixed: the image has no npx
+- Only an administrator can delete alert events
+- Two-factor sign-in: the cursor goes back to the field after a refused code,
+  and the message says that a code works only once

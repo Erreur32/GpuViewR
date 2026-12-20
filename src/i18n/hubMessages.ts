@@ -6,7 +6,7 @@
 const FR: Record<string, string> = {
   // Sign-in and account
   'Invalid credentials': 'Identifiant ou mot de passe incorrect',
-  'Wrong or expired code': 'Code faux ou expiré',
+  'Wrong, expired or already used code. Try the next one.': 'Code faux, expiré ou déjà utilisé. Essayez avec le suivant.',
   'Sign in again': 'Reconnectez-vous',
   'Sign in again with your password': 'Reconnectez-vous avec votre mot de passe',
   'Type your password again to confirm': 'Retapez votre mot de passe pour confirmer',

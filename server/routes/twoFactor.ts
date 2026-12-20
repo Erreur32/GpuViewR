@@ -45,7 +45,7 @@ router.post('/setup', credentialLimiter, requireRecentPassword, (req, res) => {
 router.post('/enable', credentialLimiter, requireRecentPassword, (req, res) => {
   const user = account(req, false);
   const codes = finishSetup(user, typedCode(req));
-  if (!codes) throw new AccountChangeError('Wrong or expired code', 400);
+  if (!codes) throw new AccountChangeError('Wrong, expired or already used code. Try the next one.', 400);
   deleteUserSessions(user.id, req.user!.sessionId);
   logger.info('auth', `"${user.username}" turned on two-factor sign-in`);
   res.setHeader('Cache-Control', 'no-store');

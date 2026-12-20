@@ -424,7 +424,7 @@ export default function AlertsPage() {
               ({events.length})
             </span>
           )}
-          {events.length > 0 && (
+          {isAdmin && events.length > 0 && (
             <button
               type="button"
               className="ml-auto btn-ghost !py-1 !px-2 text-xs normal-case"
@@ -480,14 +480,16 @@ export default function AlertsPage() {
                     {exactTime(e.triggered_at)}
                   </span>
                 </div>
-                <button
-                  type="button"
-                  className="btn-ghost !p-1 flex-shrink-0 opacity-0 group-hover:opacity-100 transition-opacity"
-                  onClick={() => deleteEvent(e.id)}
-                  title={t('alerts.delete_event')}
-                >
-                  <Trash2 className="w-3.5 h-3.5" style={{ color: 'var(--gv-danger)' }} />
-                </button>
+                {isAdmin && (
+                  <button
+                    type="button"
+                    className="btn-ghost !p-1 flex-shrink-0 opacity-0 group-hover:opacity-100 transition-opacity"
+                    onClick={() => deleteEvent(e.id)}
+                    title={t('alerts.delete_event')}
+                  >
+                    <Trash2 className="w-3.5 h-3.5" style={{ color: 'var(--gv-danger)' }} />
+                  </button>
+                )}
               </li>
             ))}
           </ul>
