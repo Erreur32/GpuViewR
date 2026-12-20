@@ -24,6 +24,8 @@ const DOCKER_PTRACE_SNIPPET = 'cap_add:\n  - SYS_PTRACE';
 
 const DOCKER_PID_HOST_SNIPPET = 'pid: host';
 
+const DOCKER_APPARMOR_SNIPPET = 'security_opt:\n  - apparmor:unconfined';
+
 const SYSTEMD_OLLAMA_ENV = 'OLLAMA_MANIFESTS_DIR=/path/to/.ollama/models/manifests';
 
 const DOCKER_OLLAMA_SNIPPET = [
@@ -112,7 +114,12 @@ function HiddenFix({ hidden }: Readonly<{ hidden: HiddenProcesses }>) {
     );
   }
   if (hidden.has_ptrace) {
-    return <p>{t('dashboard.hidden_fix_apparmor')}</p>;
+    return (
+      <>
+        <p>{t('dashboard.hidden_fix_apparmor')}</p>
+        <CommandBlock text={DOCKER_APPARMOR_SNIPPET} />
+      </>
+    );
   }
   if (hidden.install_mode === 'docker') {
     return (
