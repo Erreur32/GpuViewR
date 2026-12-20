@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type Dispatch, type SetStateActio
 import { useTranslation } from 'react-i18next';
 import { Send, Activity, Database, Webhook, Save, PlayCircle, BellRing, Eye, EyeOff, Home, HelpCircle, Filter } from 'lucide-react';
 import { api } from '../../lib/api';
+import { hubMessage } from '../../i18n/hubMessages';
 import { useAuthStore } from '../../store/authStore';
 import { useHostsStore } from '../../store/hostsStore';
 import { useGpuStore } from '../../store/gpuStore';
@@ -120,7 +121,7 @@ interface DispatchInfo {
 }
 
 export default function ExportsSettings() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const isAdmin = useAuthStore((s) => s.user?.role === 'admin');
   const [cfg, setCfg] = useState<AllConfigs | null>(null);
   const [info, setInfo] = useState<DispatchInfo | null>(null);
@@ -173,7 +174,7 @@ export default function ExportsSettings() {
         method: 'POST',
         body: draft ? JSON.stringify(draft) : undefined,
       });
-      notify(r.ok ? 'success' : 'warn', r.message);
+      notify(r.ok ? 'success' : 'warn', hubMessage(r.message, i18n.language));
     } catch (err) {
       notify('error', t('common.error'), (err as Error).message);
     } finally {

@@ -1,3 +1,5 @@
+import i18n from '../i18n';
+import { hubMessage } from '../i18n/hubMessages';
 import { askPassword } from '../store/passwordPromptStore';
 
 const BASE = '/api';
@@ -44,5 +46,6 @@ export async function api<T = unknown>(
   if (data?.code === 'SIGNED_OUT') backToLogin();
   // The hub wants the password typed again first: ask, then send it once more.
   if (data?.code === 'PASSWORD_REQUIRED' && (await askPassword())) return api<T>(path, init);
-  throw new ApiError(res.status, data?.error || res.statusText, data?.code);
+  const reason = data?.error || res.statusText || `HTTP ${res.status}`;
+  throw new ApiError(res.status, hubMessage(reason, i18n.language), data?.code);
 }

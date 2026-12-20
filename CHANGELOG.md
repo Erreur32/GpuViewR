@@ -21,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Two-factor sign-in** (optional), in Settings > General: authenticator app and ten recovery codes. `reset-password.ts <user> --disable-2fa` turns it off if the phone is lost.
 - Sign-ins, refusals and account changes are in the logs (scope `auth`).
+- The errors sent by the hub are shown in French when the interface is in French.
 
 ### Changed
 
