@@ -5,7 +5,7 @@ All notable changes to GpuViewR are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.20.0] - 2026-12-20
 
 ### Security
 
@@ -23,10 +23,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Sign-ins, refusals and account changes are in the logs (scope `auth`).
 - The errors sent by the hub are shown in French when the interface is in French.
 
+### Fixed
+
+- The hosts table showed a raw key as the title of its last column.
+- Lost password: the documented `docker exec` command failed, the image has no `npx`. Use `docker exec -it gpuviewr-hub node_modules/.bin/tsx scripts/reset-password.ts <user>`.
+
 ### Changed
 
 - **Everyone has to sign in again once** after the update.
 - **Behind a reverse proxy that isn't on the hub's machine, or with Docker, set `TRUST_PROXY`**: the hub logs the line to add. See Docs/INSTALL.md.
+- The compose examples in Docs/INSTALL.md have `TRUST_PROXY`, `PUBLIC_URL` and the HTTPS port for agents, like the official file.
 
 ## [0.19.1] - 2026-12-19
 

@@ -86,7 +86,8 @@ Windows and macOS, each host with its own colour on every chart.
 - **Alerts**: sustain + cooldown, Discord / Telegram / MQTT / webhook
 - **Exports**: Prometheus, InfluxDB, MQTT
 - **API and MCP powered**: a read-only REST API (`/api/v1`) and a read-only MCP server (`/mcp`) so scripts and AI assistants such as Claude Code can query your fleet; off by default, access tokens in Settings ([Docs/API.md](Docs/API.md))
-- **Agent auto-update** from the hub, opt-in per host
+- **Agent auto-update** from the hub, signed, opt-in per host
+- **Secure sign-in**: lockout after wrong passwords, optional two-factor (authenticator app), HTTPS for agents without a domain name
 - **Single Docker image**, multi-arch (amd64 / arm64), English / French UI
 
 ## Install
@@ -128,7 +129,9 @@ it becomes admin.
 
 **Update:** `docker compose pull && docker compose up -d`. Docker agents
 installed before v0.13.0 need one extra mount, see
-[Troubleshooting](Docs/INSTALL.md#troubleshooting).
+[Troubleshooting](Docs/INSTALL.md#troubleshooting). Coming to v0.20.0: everyone
+signs in again once, and a hub behind a reverse proxy should set `TRUST_PROXY`,
+see [Behind a reverse proxy](Docs/INSTALL.md#behind-a-reverse-proxy).
 
 | Need | See |
 |---|---|
