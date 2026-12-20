@@ -57,7 +57,7 @@ the process list come from sysfs and DRM fdinfo, no vendor tool. GPU % is
 measured on i915 only (xe reports engine cycles, not time), memory total is
 unknown, and an integrated GPU shows the system memory mapped to it. For a
 Docker agent, set `GPU_VENDOR=intel`, pass `/dev/dri` and keep
-`cap_add: [SYS_PTRACE]` (start from `docker-compose.agent.amd.yaml`).
+`cap_add: [SYS_PTRACE]` and `security_opt: [apparmor:unconfined]` (start from `docker-compose.agent.amd.yaml`).
 
 ## Linux (Docker)
 

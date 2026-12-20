@@ -226,6 +226,8 @@ services:
     container_name: gpuviewr-hub-agent
     restart: unless-stopped
     cap_add: [SYS_PTRACE]
+    security_opt:
+      - apparmor:unconfined   # see "Hidden GPU processes"
     depends_on:
       hub:
         condition: service_healthy
@@ -314,6 +316,8 @@ services:
     container_name: gpuviewr-hub-agent
     restart: unless-stopped
     cap_add: [SYS_PTRACE]
+    security_opt:
+      - apparmor:unconfined   # see "Hidden GPU processes"
     depends_on:
       hub:
         condition: service_healthy
@@ -535,7 +539,12 @@ Vulkan server: `rocm-smi` never lists them.
 | systemd, installed before v0.10.2 | no `CAP_SYS_PTRACE`, processes of root or of containers are unreadable | run `--upgrade` (below) |
 | Docker | `cap_add: [SYS_PTRACE]` missing | add it to the agent service, `docker compose up -d` |
 | Docker, NVIDIA, no GPU process listed at all | recent drivers (seen on 595) only list the container's own processes to `nvidia-smi` | add `pid: host` to the agent service (in the compose files since v0.11.15), `docker compose up -d` |
-| Docker, capability present | AppArmor blocks processes started directly on the host | use the systemd agent on that host |
+| Docker, capability present | AppArmor blocks processes started directly on the host (`apparmor="DENIED" operation="ptrace"` in the kernel log) | add `security_opt: [apparmor:unconfined]` to the agent service (in the compose files since 2026-12-20), `docker compose up -d`, or use the systemd agent on that host |
+
+`apparmor:unconfined` removes the AppArmor profile of the agent container
+only, the hub keeps its own. To keep the agent confined, remove those lines:
+processes started directly on the host then stay hidden and the denials stay
+in the kernel log, which is harmless.
 
 Refresh an existing systemd agent (bundle + unit). It reads
 `/etc/gpuviewr-agent.env`, so the host keeps its identity and settings and

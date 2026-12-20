@@ -55,6 +55,13 @@ services:
     # table for cross-UID procs. Added v0.8.2.
     cap_add:
       - SYS_PTRACE
+    # AppArmor's docker-default profile refuses /proc reads of processes
+    # started directly on the host whatever the caps: they stay hidden and
+    # the kernel log fills with apparmor="DENIED" operation="ptrace".
+    # Remove these two lines to keep
+    # the agent confined. No effect on hosts without AppArmor.
+    security_opt:
+      - apparmor:unconfined
 
     # NVIDIA Container Toolkit hand-off so nvidia-smi works inside.
     deploy:

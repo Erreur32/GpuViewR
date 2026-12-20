@@ -134,6 +134,13 @@ services:
     # rest. Added in v0.8.2.
     cap_add:
       - SYS_PTRACE
+    # AppArmor's docker-default profile refuses /proc reads of processes
+    # started directly on the host whatever the caps: they stay hidden and
+    # the kernel log fills with apparmor="DENIED" operation="ptrace".
+    # Agent only, the hub keeps its profile. Remove these two lines to keep
+    # the agent confined. No effect on hosts without AppArmor.
+    security_opt:
+      - apparmor:unconfined
     depends_on:
       hub:
         condition: service_healthy
@@ -202,11 +209,13 @@ services:
     # full reasoning. On AMD it is also what lets the DRM fdinfo scan
     # (processesAmdgpuFdinfo.ts) see Vulkan/OpenGL clients running in
     # OTHER containers under another UID (e.g. a root llama.cpp
-    # container). Processes running directly on the host stay denied
-    # by AppArmor docker-default whatever the caps, so keep this even
-    # if the kernel log shows occasional ptrace denials.
+    # container). Processes running directly on the host also need
+    # the security_opt below.
     cap_add:
       - SYS_PTRACE
+    # See the agent-nvidia service block above.
+    security_opt:
+      - apparmor:unconfined
     depends_on:
       hub:
         condition: service_healthy
