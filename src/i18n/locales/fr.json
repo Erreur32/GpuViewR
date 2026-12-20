@@ -21,10 +21,18 @@
     "signed_in_as": "Connecté en tant que {{user}}",
     "profile": "Profil",
     "logout": "Déconnexion",
-    "session_expired": "Votre session a expiré, reconnectez-vous. (Se produit après un reset du hub ou une rotation de token.)",
+    "session_expired": "Votre session a expiré, reconnectez-vous. (Arrive aussi une fois après une mise à jour du hub qui change la connexion.)",
     "errors": {
       "invalid": "Identifiants invalides"
-    }
+    },
+    "logout_failed": "Déconnexion impossible, vous êtes toujours connecté",
+    "code_title": "Code de double authentification",
+    "code_label": "Code",
+    "code_help": "Les 6 chiffres de votre application d'authentification, ou un de vos codes de secours.",
+    "code_back": "Retour",
+    "confirm_title": "Retapez votre mot de passe",
+    "confirm_hint": "Ce changement donne accès au hub ou à une machine. Votre mot de passe est ensuite valable 10 minutes.",
+    "confirm_submit": "Confirmer"
   },
   "dashboard": {
     "live": "LIVE",
@@ -453,7 +461,28 @@
     "process_filter_help": "Tableau des processus : masque ceux qui utilisent moins de mémoire GPU (VRAM + GTT) que le seuil. Activable aussi depuis l'interrupteur sous le tableau et le bouton filtre au-dessus. Mémorisé dans ce navigateur.",
     "process_filter_threshold": "Seuil",
     "tab_api": "API",
-    "tab_mcp": "MCP"
+    "tab_mcp": "MCP",
+    "totp_title": "Double authentification",
+    "totp_on": "Activée",
+    "totp_off": "Désactivée",
+    "totp_off_help": "Après le mot de passe, le hub demande aussi un code donné par une application de votre téléphone (Aegis, Google Authenticator, Bitwarden...). Un mot de passe volé ne suffit alors plus.",
+    "totp_start": "Activer",
+    "totp_scan": "Scannez ce QR code avec votre application d'authentification, puis tapez le code affiché. Les autres navigateurs seront déconnectés.",
+    "totp_manual": "Impossible de scanner ? Tapez cette clé dans l'application :",
+    "totp_qr_alt": "QR code pour l'application d'authentification",
+    "totp_code": "Code de l'application",
+    "totp_confirm": "Confirmer",
+    "totp_enabled": "La double authentification est activée.",
+    "totp_disabled": "La double authentification est désactivée.",
+    "totp_codes_help": "Gardez ces codes de secours ailleurs que sur votre téléphone. Chacun sert une seule fois, à la place d'un code, si vous perdez le téléphone. Ils ne sont affichés que maintenant.",
+    "totp_codes_copy": "Copier les codes",
+    "totp_codes_copied": "Codes copiés.",
+    "totp_codes_saved": "Je les ai enregistrés",
+    "totp_codes_left": "Codes de secours restants : {{n}}.",
+    "totp_change_help": "Tapez un code pour obtenir de nouveaux codes de secours ou pour la désactiver.",
+    "totp_change_code": "Code de l'application, ou un code de secours",
+    "totp_new_codes": "Nouveaux codes de secours",
+    "totp_disable": "Désactiver"
   },
   "updates": {
     "available_title": "GpuViewR {{version}} est disponible",
@@ -754,7 +783,8 @@
     "delete_unknown_mode_warning": "Cet agent n'a jamais signalé sa méthode d'installation (ancienne version). Choisis l'onglet correspondant à la façon dont tu l'as réellement installé avant de copier la commande, sinon elle ne fera rien silencieusement.",
     "uninstall_cmd": "Commande de désinstallation",
     "delete_confirm": "Supprimer du hub",
-    "delete_history_kept": "Les métriques historiques (gpu_metrics, alert_events) sont conservées sous cet host id pour audit. Un nouvel enregistrement plus tard crée un UUID frais, les anciennes données ne seront pas liées."
+    "delete_history_kept": "Les métriques historiques (gpu_metrics, alert_events) sont conservées sous cet host id pour audit. Un nouvel enregistrement plus tard crée un UUID frais, les anciennes données ne seront pas liées.",
+    "http_warning": "Ce hub est joint en HTTP simple : n'importe qui sur le trajet réseau peut lire le code et le jeton, ou modifier le script. Passez le hub en HTTPS, ou ouvrez son port HTTPS réservé aux agents (AGENT_TLS_PORT)."
   },
   "llm": {
     "rules_title": "Règles de nommage",

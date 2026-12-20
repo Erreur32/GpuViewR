@@ -15,6 +15,10 @@ const CODE_TTL_S = 15 * 60;
 
 const nowS = () => Math.floor(Date.now() / 1000);
 const sha256 = (s: string) => createHash('sha256').update(s).digest('hex');
+/** Fast check of a token already accepted once. A token is 256 random bits,
+ *  so a plain hash gives nothing away. Bound to the bcrypt hash: rotating the
+ *  token makes the old fingerprint worthless by itself. */
+export const tokenFingerprint = (token: string, tokenHash: string) => sha256(`${token}\n${tokenHash}`);
 const randomSecret = () => randomBytes(32).toString('base64url');
 
 export interface EnrollmentCode {
@@ -43,5 +47,5 @@ export async function redeemCode(composite: string): Promise<string | null> {
   if (!HostsRepo.hasEnrollCode(hostId, codeHash, nowS())) return null;
   const token = TOKEN_PREFIX + randomSecret();
   const tokenHash = await bcrypt.hash(token, SALT_ROUNDS);
-  return HostsRepo.redeemEnrollCode(hostId, codeHash, nowS(), tokenHash) ? token : null;
+  return HostsRepo.redeemEnrollCode(hostId, codeHash, nowS(), tokenHash, tokenFingerprint(token, tokenHash)) ? token : null;
 }

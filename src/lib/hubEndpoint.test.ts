@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { curlScript, hubEndpoint, windowsScript } from './hubEndpoint.js';
+import { buildInstallCommands } from '../components/settings/_installCommands.js';
 
 const lan = { protocol: 'http:', host: '10.0.0.5:7510', hostname: '10.0.0.5' };
 const TLS = { port: 7511, pin: 'PIN=' };
@@ -21,4 +22,9 @@ test('commands carry the pin only when there is one', () => {
   assert.equal(curlScript(hubEndpoint(null, lan), 'install.sh'), 'curl -fsSL http://10.0.0.5:7510/install.sh');
   assert.match(windowsScript(hubEndpoint(TLS, lan), '-Uninstall'), /curl\.exe .*--pinnedpubkey 'sha256\/\/PIN='/);
   assert.doesNotMatch(windowsScript(hubEndpoint(null, lan), '-Uninstall'), /curl\.exe|-k /);
+});
+
+test('install commands ask for plain http only when there is nothing better', () => {
+  for (const cmd of Object.values(buildInstallCommands(hubEndpoint(null, lan), 'id.code'))) assert.match(cmd, / (--allow-http|-AllowHttp)\b/);
+  for (const cmd of Object.values(buildInstallCommands(hubEndpoint(TLS, lan), 'id.code'))) assert.doesNotMatch(cmd, /allow-?http/i);
 });

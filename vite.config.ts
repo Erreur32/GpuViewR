@@ -96,13 +96,14 @@ export default defineConfig({
     proxy: {
       '/api': {
         target: `http://127.0.0.1:${SERVER_PORT}`,
-        changeOrigin: true,
+        // Host stays the browser's: the hub compares it with Origin.
+        changeOrigin: false,
         secure: false,
       },
       '/ws': {
         target: `ws://127.0.0.1:${SERVER_PORT}`,
         ws: true,
-        changeOrigin: true,
+        changeOrigin: false,
       },
     },
   },

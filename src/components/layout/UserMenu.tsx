@@ -2,6 +2,7 @@ import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { ChevronDown, LogOut, UserRound } from 'lucide-react';
 import { useAuthStore } from '../../store/authStore';
+import { notify } from '../../store/toastStore';
 import { useDropdown } from '../../lib/useDropdown';
 import DropdownPanel from '../ui/DropdownPanel';
 
@@ -52,7 +53,7 @@ export default function UserMenu() {
             style={{ color: 'var(--gv-danger)' }}
             onClick={() => {
               setOpen(false);
-              logout();
+              logout().catch((err: Error) => notify('error', t('auth.logout_failed'), err.message));
             }}
           >
             <LogOut className="w-4 h-4" /> {t('auth.logout')}

@@ -25,8 +25,10 @@ import { config } from '../config.js';
 import { HostsRepo, LOCAL_HOST_ID, type HostRecord } from '../database/models/Host.js';
 import { metricsBus } from './_metricsBus.js';
 import { logger } from '../utils/logger.js';
+import { clientIp } from '../utils/clientIp.js';
 import { hostHostname } from '../utils/hostHostname.js';
 import type { GpuSample } from './parsers/nvidia.js';
+import { tokenFingerprint } from './enrollment.js';
 import { agentProcessStore } from './agentProcessStore.js';
 import type { GpuProcess } from './_processTypes.js';
 import { parseVisibility } from './processVisibility.js';
@@ -129,13 +131,32 @@ export async function authenticateAgent(token: string, claimedHostId: string): P
   const host = HostsRepo.findById(claimedHostId);
   if (host?.kind !== 'agent' || !host.token_hash) return { host: null, reason: 'unknown_host' };
   if (host.status === 'disabled') return { host: null, reason: 'disabled' };
+  if (hasKnownToken(host, token)) return { host };
   const ok = await bcrypt.compare(token, host.token_hash);
   if (!ok) return { host: null, reason: 'bad_token' };
   // Deleted, disabled or rotated while bcrypt was running: read it again.
   const current = HostsRepo.findById(claimedHostId);
   if (!current) return { host: null, reason: 'unknown_host' };
   if (current.status === 'disabled') return { host: null, reason: 'disabled' };
-  return current.token_hash === host.token_hash ? { host: current } : { host: null, reason: 'bad_token' };
+  if (current.token_hash !== host.token_hash) return { host: null, reason: 'bad_token' };
+  HostsRepo.setTokenFingerprint(current.id, tokenFingerprint(token, host.token_hash));
+  return { host: current };
+}
+
+function hasKnownToken(host: HostRecord, token: string): boolean {
+  if (!host.token_hash || !host.token_fp) return false;
+  return constantTimeEqual(tokenFingerprint(token, host.token_hash), host.token_fp);
+}
+
+/** The right token, checked without bcrypt. Such a caller skips the limits
+ *  below: wrong tokens sent from its address, even under its own host id,
+ *  must never keep a good agent out. */
+function presentsKnownToken(req: IncomingMessage): boolean {
+  const { token, hostId } = readCredentials(req);
+  if (!token) return false;
+  if (hostId === LOCAL_HOST_ID) return config.localAgentBootstrap !== '' && constantTimeEqual(token, config.localAgentBootstrap);
+  const host = HostsRepo.findById(hostId);
+  return host !== undefined && hasKnownToken(host, token);
 }
 
 /** Ensures the local-host row exists as kind='agent' for the sidecar.
@@ -455,6 +476,7 @@ export function setupAgentIngestWS(hubVersion: string): WebSocketServer {
     noServer: true,
     maxPayload: MAX_FRAME_BYTES,
     verifyClient: ({ req }, done) => {
+      if (presentsKnownToken(req)) return done(true);
       if (pendingAuth >= MAX_PENDING_AUTH) return done(false, 503, 'Busy');
       if (tooManyFailures(callerKey(req))) return done(false, 429, 'Too Many Requests');
       done(true);
@@ -473,25 +495,13 @@ export function setupAgentIngestWS(hubVersion: string): WebSocketServer {
   return wss;
 }
 
-/** Client IP for a WS upgrade request. Honors X-Forwarded-For's first
- *  hop to match the `trust proxy: 1` setting on the Express app
- *  (index.ts) — without this, every rejected attempt behind a reverse
- *  proxy would log the proxy's own IP instead of the real caller. */
-function clientIp(req: IncomingMessage): string {
-  const xff = req.headers['x-forwarded-for'];
-  if (typeof xff === 'string' && xff.length > 0) return xff.split(',')[0]!.trim();
-  return req.socket.remoteAddress || 'unknown';
-}
-
 let pendingAuth = 0;
 const authFailures = new Map<string, { count: number; since: number }>();
 
-/** Socket address, hop added by the reverse proxy (the last one) and claimed
- *  host: agents behind one proxy or NAT must not lock each other out. */
+/** Address and claimed host: agents behind one proxy or NAT must not lock
+ *  each other out. */
 function callerKey(req: IncomingMessage): string {
-  const xff = req.headers['x-forwarded-for'];
-  const hop = typeof xff === 'string' ? xff.split(',').pop()!.trim().slice(0, 64) : '';
-  return `${req.socket.remoteAddress ?? ''}|${hop}|${readCredentials(req).hostId}`;
+  return `${clientIp(req)}|${readCredentials(req).hostId}`;
 }
 
 function tooManyFailures(key: string): boolean {

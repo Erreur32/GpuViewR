@@ -152,7 +152,7 @@ Macs are not supported. Process list is not collected yet (see
 
 ```bash
 curl -fsSL http://<your-hub>:7510/install.mac.sh | bash -s -- \
-  --url http://<your-hub>:7510 \
+  --url https://<your-hub> \
   --token <host_id>.<secret>
 ```
 

@@ -487,10 +487,7 @@ function CsvExportButton({ hostId, gpuIndex, range }: Readonly<{ hostId: string;
   const onClick = async () => {
     setBusy(true);
     try {
-      const token = localStorage.getItem('gpuviewr.token') || '';
-      const res = await fetch(`/api/gpu/history.csv?host=${encodeURIComponent(hostId)}&gpu=${gpuIndex}&range=${encodeURIComponent(range)}`, {
-        headers: token ? { Authorization: `Bearer ${token}` } : {},
-      });
+      const res = await fetch(`/api/gpu/history.csv?host=${encodeURIComponent(hostId)}&gpu=${gpuIndex}&range=${encodeURIComponent(range)}`);
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       // Prefer the server-suggested filename so date/range/gpu are preserved.
       const dispo = res.headers.get('content-disposition') || '';

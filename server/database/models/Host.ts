@@ -31,6 +31,8 @@ export interface HostRecord {
   /** bcrypt hash of the agent's token. NULL for kind='local', and until the
    *  enrollment code has been used. */
   token_hash: string | null;
+  /** Quick check of the token, bound to token_hash (services/enrollment.ts). */
+  token_fp: string | null;
   /** JSON string of { gpu, system, temps, processes } booleans, or null until first hello. */
   capabilities: string | null;
   agent_version: string | null;
@@ -74,10 +76,10 @@ export interface HostRecord {
 }
 
 /** A host without its secrets, the only shape that may leave the server. */
-export type PublicHost = Omit<HostRecord, 'token_hash' | 'enroll_hash' | 'enroll_expires_at'>;
+export type PublicHost = Omit<HostRecord, 'token_hash' | 'token_fp' | 'enroll_hash' | 'enroll_expires_at'>;
 
 export function stripSecrets(h: HostRecord): PublicHost {
-  const { token_hash: _t, enroll_hash: _h, enroll_expires_at: _e, ...rest } = h;
+  const { token_hash: _t, token_fp: _f, enroll_hash: _h, enroll_expires_at: _e, ...rest } = h;
   return rest;
 }
 
@@ -105,6 +107,7 @@ CREATE TABLE IF NOT EXISTS hosts (
   kind          TEXT NOT NULL,
   endpoint      TEXT,
   token_hash    TEXT,
+  token_fp      TEXT,
   capabilities  TEXT,
   agent_version TEXT,
   install_mode  TEXT,
@@ -223,10 +226,14 @@ export const HostsRepo = {
   },
 
   /** Swaps a valid code for a token in one statement, so it works once. */
-  redeemEnrollCode(id: string, hash: string, now: number, tokenHash: string): boolean {
+  redeemEnrollCode(id: string, hash: string, now: number, tokenHash: string, tokenFp: string): boolean {
     return getDatabase()
-      .prepare(`UPDATE hosts SET token_hash = ?, enroll_hash = NULL, enroll_expires_at = NULL WHERE ${ENROLL_CODE_VALID}`)
-      .run(tokenHash, id, hash, now).changes > 0;
+      .prepare(`UPDATE hosts SET token_hash = ?, token_fp = ?, enroll_hash = NULL, enroll_expires_at = NULL WHERE ${ENROLL_CODE_VALID}`)
+      .run(tokenHash, tokenFp, id, hash, now).changes > 0;
+  },
+
+  setTokenFingerprint(id: string, fp: string): void {
+    getDatabase().prepare('UPDATE hosts SET token_fp = ? WHERE id = ?').run(fp, id);
   },
 
   setRemoteAddr(id: string, addr: string | null): void {

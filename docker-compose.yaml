@@ -48,6 +48,10 @@ services:
       AGENT_TLS_PORT: ${AGENT_TLS_PORT:-7511}
       CONTAINER_NAME: gpuviewr-hub
       HOST_IP: ${HOST_IP:-}
+      # Address of your reverse proxy, as the hub sees it (Docs/INSTALL.md).
+      TRUST_PROXY: ${TRUST_PROXY:-loopback}
+      # Address you open in the browser, when a reverse proxy is in front.
+      PUBLIC_URL: ${PUBLIC_URL:-}
       TZ: ${TZ:-Europe/Paris}
       RETENTION_DAYS: ${RETENTION_DAYS:-7}
       # Set to 1 to surface logger.debug() lines (WS frame timing, ingest

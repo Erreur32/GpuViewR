@@ -43,7 +43,7 @@ The recommended install: no Docker needed on the remote machine.
 
 ```bash
 curl -fsSL http://<your-hub>:7510/install.sh | sudo bash -s -- \
-  --url http://<your-hub>:7510 \
+  --url https://<your-hub> \
   --token <host_id>.<code>
 ```
 
@@ -100,7 +100,7 @@ iex (iwr "$env:GPVR_HUB_URL/install.ps1" -UseBasicParsing).Content
 
 ```bash
 curl -fsSL http://<your-hub>:7510/install.mac.sh | bash -s -- \
-  --url http://<your-hub>:7510 \
+  --url https://<your-hub> \
   --token <host_id>.<code>
 ```
 
@@ -174,6 +174,14 @@ change an agent's settings, re-run its installer.
 - `ws://` is not encrypted: anyone on the path can read the token or alter
   the install script. Use `wss://`, through a reverse proxy with a
   certificate or through the hub's own HTTPS port below.
+- The installers refuse an `http://` hub unless `--allow-http` (`-AllowHttp`
+  on Windows) is given. The commands shown by the UI carry it when the hub has
+  no HTTPS at all. `--upgrade` keeps the address chosen at install time.
+- The code and the token are never sent on to a redirect: give the final
+  address of the hub.
+- Wrong tokens never keep a good agent out, even from the same address.
+- Adding a host or rotating a token asks for your password again when it was
+  typed more than 10 minutes ago.
 - Deleting a host, disabling it or rotating its token cuts the running agent
   at once.
 

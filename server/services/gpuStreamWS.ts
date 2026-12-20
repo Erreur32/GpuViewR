@@ -1,5 +1,6 @@
 import { WebSocketServer, WebSocket } from 'ws';
-import { authService, sessionEvents } from './authService.js';
+import { resolveSession, sessionEvents, sessionToken } from './sessionService.js';
+import { isSameOrigin } from '../utils/requestOrigin.js';
 import { metricsBus, type SampleEvent, type HostStatusEvent } from './_metricsBus.js';
 import { LOCAL_HOST_ID } from '../database/models/Host.js';
 import { alertService } from './alertService.js';
@@ -20,9 +21,14 @@ export function setupGpuWebSocket(): WebSocketServer {
   const wss = new WebSocketServer({ noServer: true });
 
   wss.on('connection', (ws, req) => {
-    const url = new URL(req.url || '/', 'http://localhost');
-    const token = url.searchParams.get('token') || '';
-    const payload = authService.verifyToken(token);
+    // Browsers open sockets to any site and attach the cookie.
+    if (!isSameOrigin(req)) {
+      logger.warn('ws', 'Cross-origin connection refused. Behind a reverse proxy, set PUBLIC_URL');
+      ws.close(1008, 'Cross-origin');
+      return;
+    }
+    const token = sessionToken(req);
+    const payload = resolveSession(token);
     if (!payload) {
       ws.close(4001, 'Unauthorized');
       return;
@@ -48,15 +54,15 @@ export function setupGpuWebSocket(): WebSocketServer {
     const onAlert = (event: AlertEvent, rule: AlertRule) =>
       safeSend(ws, { type: 'alert', event, notify_browser: !!rule.notify_browser, notify_sound: !!rule.notify_sound });
 
-    // The token is only presented at connect, so re-check it while the
-    // socket lives: at once on a password change through the hub, and
+    // The cookie is only presented at connect, so re-check it while the
+    // socket lives: at once on a sign-out or password change, and
     // every minute for what happens elsewhere (reset CLI, deleted
     // account, plain expiry). 4001 sends the browser to the login page.
     const closeIfRevoked = () => {
-      if (!authService.verifyToken(token)) ws.close(4001, 'Session revoked');
+      if (!resolveSession(token)) ws.close(4001, 'Session revoked');
     };
     const onRevoked = (userId: number) => {
-      if (userId === payload.sub) closeIfRevoked();
+      if (userId === payload.id) closeIfRevoked();
     };
     const recheck = setInterval(closeIfRevoked, SESSION_RECHECK_MS);
 

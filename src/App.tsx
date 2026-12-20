@@ -11,10 +11,12 @@ import SettingsPage from './components/settings/SettingsPage';
 import SystemPage from './components/system/SystemPage';
 import FleetPage from './components/fleet/FleetPage';
 import AppLayout from './components/layout/AppLayout';
+import PasswordPrompt from './components/layout/PasswordPrompt';
 import Toaster from './components/ui/Toaster';
 
 export default function App() {
-  const { token, hydrate, fetchStatus } = useAuthStore();
+  const signedIn = useAuthStore((s) => s.user !== null);
+  const fetchStatus = useAuthStore((s) => s.fetchStatus);
   const hydrateUi = useUiStore((s) => s.hydrate);
   const startHostsPolling = useHostsStore((s) => s.startPolling);
   const loadThresholds = useThresholdsStore((s) => s.load);
@@ -23,34 +25,33 @@ export default function App() {
 
   useEffect(() => {
     hydrateUi();
-    hydrate();
     fetchStatus();
-  }, [hydrateUi, hydrate, fetchStatus]);
+  }, [hydrateUi, fetchStatus]);
 
   // Start the /api/hosts polling once the user is authenticated. The
   // initial fetch arrives within ~15 ms; subsequent refreshes pick up
   // enrollments made by another admin in another tab. Cleared on logout.
   useEffect(() => {
-    if (!token) return;
+    if (!signedIn) return;
     return startHostsPolling();
-  }, [token, startHostsPolling]);
+  }, [signedIn, startHostsPolling]);
 
   // Chart threshold lines are shared through the hub since v0.11.5.
   useEffect(() => {
-    if (token) void loadThresholds(isAdmin);
-  }, [token, isAdmin, loadThresholds]);
+    if (signedIn) void loadThresholds(isAdmin);
+  }, [signedIn, isAdmin, loadThresholds]);
 
   return (
     <>
       <Routes>
         {/* Restore the original URL after login: when an unauthenticated
             user lands on /fleet, the protected branch below replaces to
-            /login with state.from = current location; after the token is
-            set, we read it back so the user lands on /fleet, not /. */}
+            /login with state.from = current location; after the sign-in
+            we read it back so the user lands on /fleet, not /. */}
         <Route
           path="/login"
           element={
-            token ? (
+            signedIn ? (
               <Navigate
                 to={
                   (location.state as { from?: { pathname?: string } } | null)?.from?.pathname ?? '/'
@@ -64,7 +65,7 @@ export default function App() {
         />
         <Route
           element={
-            token ? (
+            signedIn ? (
               <AppLayout />
             ) : (
               <Navigate to="/login" replace state={{ from: location }} />
@@ -83,6 +84,7 @@ export default function App() {
         </Route>
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
+      <PasswordPrompt />
       <Toaster />
     </>
   );

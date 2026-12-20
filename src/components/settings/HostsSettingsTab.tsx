@@ -28,6 +28,7 @@ import { ModalShell, WarningBanner, CopyValueBlock } from './_modalParts';
 import { curlScript, hubEndpoint, pinFlags, systemdUpgrade, windowsScript, type HubEndpoint } from '../../lib/hubEndpoint';
 import {
   buildInstallCommands,
+  PlainHttpWarning,
   defaultModeFor,
   InstallModePicker,
   LABEL_KEY_BY_MODE,
@@ -914,6 +915,7 @@ function RotateTokenModal({ host, onClose }: Readonly<{ host: HostRecord; onClos
 
       {newToken && (
         <>
+          <PlainHttpWarning hub={hub} />
           {/* Re-install command picker — same widget the Add-host
               modal uses. Default selection follows the host's
               reported install_mode so the user sees their own

@@ -1,22 +1,28 @@
-import { EventEmitter } from 'node:events';
 import bcrypt from 'bcryptjs';
-import jwt from 'jsonwebtoken';
-import { config } from '../config.js';
+import { randomBytes } from 'node:crypto';
 import { UserRepository, type User } from '../database/models/User.js';
+import { beginAttempt, codeCounters, forgiveAttempt, passwordCounters, resetCounters } from './loginGuard.js';
+import { createSession, deleteUserSessions, type SessionUser } from './sessionService.js';
+import { canReadSecret, checkSecondFactor, createChallenge, endChallenges, hasTwoFactor, recoveryCodesLeft, takeChallenge } from './twoFactor.js';
+import { logger } from '../utils/logger.js';
 
 const SALT_ROUNDS = 10;
-const TOKEN_TTL = '7d';
 
-/** 'revoked' (userId): the account's older tokens just stopped being
- *  valid, so long-lived sockets (gpuStreamWS) re-check theirs now
- *  instead of at their next periodic check. */
-export const sessionEvents = new EventEmitter();
+/** Compared against when the account doesn't exist, so that answer takes as
+ *  long as a wrong password and doesn't tell which names exist. */
+const DUMMY_HASH = bcrypt.hash(randomBytes(16).toString('hex'), SALT_ROUNDS);
 
-export interface JwtPayload {
-  sub: number;
-  username: string;
-  role: 'admin' | 'user';
+/** Why a username is refused, or null. It lands in log lines: no control
+ *  characters, so no forged lines. */
+function usernameProblem(name: string): string | null {
+  if (name.length < 3) return 'Username must be at least 3 characters';
+  if (name.length > 64) return 'Username must be at most 64 characters';
+  if (/\p{Cc}/u.test(name)) return 'Username must not contain control characters';
+  return null;
 }
+
+/** Signed in, or the password was right and a code is needed. */
+export type LoginResult = { user: User; token: string } | { challenge: string };
 
 export const authService = {
   hashPassword(password: string): Promise<string> {
@@ -27,53 +33,16 @@ export const authService = {
     return bcrypt.compare(password, hash);
   },
 
-  signToken(user: User): string {
-    const payload: JwtPayload & { ver: number } = {
-      sub: user.id, username: user.username, role: user.role, ver: user.token_version,
-    };
-    return jwt.sign(payload, config.jwtSecret, { expiresIn: TOKEN_TTL });
-  },
-
-  verifyToken(token: string): JwtPayload | null {
-    try {
-      // jsonwebtoken's verify can return `string | JwtPayload` because
-      // tokens signed with `sign(string, secret)` decode back to a
-      // string. We sign objects, so the string branch is unreachable
-      // — but type-narrow on it anyway rather than a blind cast. Same
-      // for the field shape: validate at the runtime boundary so a
-      // token signed with the same secret but a different payload
-      // shape (cross-app reuse, future schema migration, dev artefact)
-      // gets rejected instead of silently flowing through as a
-      // partially-shaped JwtPayload.
-      const decoded = jwt.verify(token, config.jwtSecret);
-      if (typeof decoded === 'string') return null;
-      if (
-        typeof decoded.sub !== 'number' ||
-        typeof decoded.username !== 'string' ||
-        (decoded.role !== 'admin' && decoded.role !== 'user')
-      ) return null;
-      // The signature alone isn't enough: a password change bumps the
-      // account's token_version (revoking older tokens) and a deleted
-      // account must lose access at once. Tokens signed before `ver`
-      // existed read as version 0, the column default. Username and
-      // role come from the row, so a rename shows up without re-login.
-      const user = UserRepository.findById(decoded.sub);
-      const ver = typeof decoded.ver === 'number' ? decoded.ver : 0;
-      if (user?.token_version !== ver) return null;
-      return { sub: user.id, username: user.username, role: user.role };
-    } catch {
-      return null;
-    }
-  },
-
   async register(
     username: string,
     password: string,
     opts?: { callerIsAdmin?: boolean },
-  ): Promise<{ user: User; token: string }> {
+  ): Promise<User> {
     const trimmed = username.trim();
-    if (trimmed.length < 3) throw new Error('Username must be at least 3 characters');
+    const refused = usernameProblem(trimmed);
+    if (refused) throw new Error(refused);
     if (password.length < 8) throw new Error('Password must be at least 8 characters');
+    if (password.length > 256) throw new Error('Password must be at most 256 characters');
 
     const callerIsAdmin = opts?.callerIsAdmin ?? false;
 
@@ -109,53 +78,103 @@ export const authService = {
 
   /** Self-service password change: the current password must match.
    *  Same 8-character minimum as register. Every other session of the
-   *  account is signed out; returns a fresh token for this one. */
-  async changePassword(userId: number, currentPassword: string, newPassword: string): Promise<string> {
-    const user = UserRepository.findById(userId);
-    if (!user) throw new AccountChangeError('Account not found', 404);
-    if (!(await this.verifyPassword(currentPassword, user.password_hash))) {
-      throw new AccountChangeError('Current password is incorrect', 403);
-    }
+   *  account is signed out. */
+  async changePassword(session: SessionUser, currentPassword: string, newPassword: string, ip: string): Promise<void> {
+    const user = await this.checkOwnPassword(session, currentPassword, ip);
     if (newPassword.length < 8) throw new AccountChangeError('Password must be at least 8 characters', 400);
     if (newPassword.length > 256) throw new AccountChangeError('Password must be at most 256 characters', 400);
     if (newPassword === currentPassword) throw new AccountChangeError('The new password must differ from the current one', 400);
     UserRepository.updatePassword(user.id, await this.hashPassword(newPassword));
-    sessionEvents.emit('revoked', user.id);
-    // Re-read: the update bumped token_version, the new token must carry it.
-    return this.signToken(UserRepository.findById(user.id)!);
+    endChallenges(user.id);
+    deleteUserSessions(user.id, session.sessionId);
   },
 
   /** Self-service rename, gated on the current password like
-   *  changePassword. Same 3-character minimum as register. Returns the
-   *  renamed user and a fresh token (the JWT carries the username). */
-  async changeUsername(userId: number, currentPassword: string, newUsername: string): Promise<{ user: User; token: string }> {
-    const user = UserRepository.findById(userId);
-    if (!user) throw new AccountChangeError('Account not found', 404);
-    if (!(await this.verifyPassword(currentPassword, user.password_hash))) {
-      throw new AccountChangeError('Current password is incorrect', 403);
-    }
+   *  changePassword. */
+  async changeUsername(session: SessionUser, currentPassword: string, newUsername: string, ip: string): Promise<User> {
+    const user = await this.checkOwnPassword(session, currentPassword, ip);
     const trimmed = newUsername.trim();
-    if (trimmed.length < 3) throw new AccountChangeError('Username must be at least 3 characters', 400);
-    if (trimmed.length > 64) throw new AccountChangeError('Username must be at most 64 characters', 400);
-    // The name lands in log lines (ws connect/disconnect): no forged lines.
-    if (/\p{Cc}/u.test(trimmed)) throw new AccountChangeError('Username must not contain control characters', 400);
+    const refused = usernameProblem(trimmed);
+    if (refused) throw new AccountChangeError(refused, 400);
     if (trimmed === user.username) throw new AccountChangeError('The new username must differ from the current one', 400);
     // No await between this check and the UPDATE (better-sqlite3 is
     // synchronous), and the UNIQUE constraint backs it up anyway.
     if (UserRepository.findByUsername(trimmed)) throw new AccountChangeError('Username already taken', 409);
     UserRepository.updateUsername(user.id, trimmed);
-    const renamed = { ...user, username: trimmed };
-    return { user: renamed, token: this.signToken(renamed) };
+    return { ...user, username: trimmed };
   },
 
-  async login(username: string, password: string): Promise<{ user: User; token: string }> {
+  /** The signed-in user types their password again. Counted and locked like
+   *  a sign-in: it is a guessing oracle for a stolen session. */
+  async checkOwnPassword(session: SessionUser, password: string, ip: string): Promise<User> {
+    const user = UserRepository.findById(session.id);
+    if (!user) throw new AccountChangeError('Account not found', 404);
+    const counters = passwordCounters(user.username, ip);
+    beginAttempt(counters);
+    if (!(await this.verifyPassword(password, user.password_hash))) {
+      logger.warn('auth', `Wrong password for "${user.username}" while signed in, from ${ip}`);
+      throw new AccountChangeError('Current password is incorrect', 403);
+    }
+    forgiveAttempt(counters);
+    resetCounters(counters);
+    return user;
+  },
+
+  async login(username: string, password: string, ip: string): Promise<LoginResult> {
+    const counters = passwordCounters(username, ip);
+    beginAttempt(counters);
     const user = UserRepository.findByUsername(username.trim());
-    if (!user) throw new Error('Invalid credentials');
-    const ok = await this.verifyPassword(password, user.password_hash);
-    if (!ok) throw new Error('Invalid credentials');
-    return { user, token: this.signToken(user) };
+    const ok = await this.verifyPassword(password, user?.password_hash ?? (await DUMMY_HASH));
+    if (!user || !ok) {
+      // An unknown name is not written down: people type passwords there.
+      logger.warn('auth', `Sign-in refused for ${user ? `"${user.username}"` : 'an unknown account'}, from ${ip}`);
+      throw new SignInError('Invalid credentials');
+    }
+    forgiveAttempt(counters);
+    // Not signed in yet: the right password alone resets nothing.
+    if (hasTwoFactor(user)) return { challenge: createChallenge(user.id) };
+    resetCounters(counters);
+    logger.info('auth', `"${user.username}" signed in, from ${ip}`);
+    return { user, token: createSession(user.id) };
+  },
+
+  /** Second step, with a code from the app or a recovery code. */
+  loginWithCode(challenge: string, code: string, ip: string): { user: User; token: string } {
+    const userId = takeChallenge(challenge);
+    const user = userId === null ? undefined : UserRepository.findById(userId);
+    if (!user) throw new SignInError('Sign in again with your password', 'CHALLENGE_OVER');
+    const how = this.checkOwnCode(user, code, ip);
+    endChallenges(user.id);
+    resetCounters(passwordCounters(user.username, ip));
+    const left = how === 'recovery' ? ` with a recovery code (${recoveryCodesLeft(user.id)} left)` : '';
+    logger.info('auth', `"${user.username}" signed in${left}, from ${ip}`);
+    return { user, token: createSession(user.id) };
+  },
+
+  /** Checks a second factor, counted and locked apart from the password. */
+  checkOwnCode(user: User, code: string, ip: string): 'app' | 'recovery' {
+    const counters = codeCounters(user.id, ip);
+    beginAttempt(counters);
+    const how = checkSecondFactor(user, code);
+    if (how === null) {
+      logger.warn('auth', `Wrong two-factor code for "${user.username}", from ${ip}`);
+      throw new SignInError(canReadSecret(user)
+        ? 'Wrong or expired code'
+        : 'The hub can no longer read the two-factor secret (its encryption key changed). Use a recovery code, then set up two-factor again.');
+    }
+    forgiveAttempt(counters);
+    resetCounters(counters);
+    return how;
   },
 };
+
+/** A refused sign-in. `code` tells the login page to go back to the password. */
+export class SignInError extends Error {
+  readonly status = 401;
+  constructor(message: string, readonly code?: 'CHALLENGE_OVER') {
+    super(message);
+  }
+}
 
 /** A refused password change or rename, with the HTTP status the route returns. */
 export class AccountChangeError extends Error {
@@ -193,7 +212,7 @@ function doRegisterLocked(
   trimmed: string,
   passwordHash: string,
   callerIsAdmin: boolean,
-): { user: User; token: string } {
+): User {
   if (UserRepository.findByUsername(trimmed)) {
     throw new Error('Username already taken');
   }
@@ -208,6 +227,5 @@ function doRegisterLocked(
   }
   // First user becomes admin automatically
   const role: 'admin' | 'user' = existingCount === 0 ? 'admin' : 'user';
-  const user = UserRepository.create(trimmed, passwordHash, role);
-  return { user, token: authService.signToken(user) };
+  return UserRepository.create(trimmed, passwordHash, role);
 }

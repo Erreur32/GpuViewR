@@ -89,26 +89,26 @@ function applyRulePatch(prev: DemoRule, body: RuleBody): DemoRule {
   } as DemoRule;
 }
 
+const DEMO_USER = { id: 1, username: 'demo', role: 'admin' };
+
+// Nothing is stored in the demo: changes are accepted and forgotten.
 function handleAuth(ctx: RouteCtx): Response | null {
-  if (ctx.url.pathname === '/api/auth/status') {
-    return json({ hasUsers: true });
+  const route = ctx.url.pathname.replace('/api/auth/', '');
+  switch (route) {
+    case 'status': return json({ hasUsers: true, user: null });
+    case 'login':
+    case 'register':
+    case 'me': return json({ user: DEMO_USER });
+    case 'logout':
+    case 'confirm':
+    case 'password': return json({ ok: true });
+    case 'username': {
+      const raw = (ctx.body as { new_username?: unknown } | undefined)?.new_username;
+      return json({ user: { ...DEMO_USER, username: typeof raw === 'string' ? raw.trim() : 'demo' } });
+    }
+    case 'totp': return json({ enabled: false, recovery_codes_left: 0 });
+    default: return route.startsWith('totp/') ? json({ error: 'Not available in the demo' }, 400) : null;
   }
-  if (ctx.url.pathname === '/api/auth/login' && ctx.method === 'POST') {
-    return json({ token: 'demo.token', user: { id: 1, username: 'demo', role: 'admin' } });
-  }
-  if (ctx.url.pathname === '/api/auth/register' && ctx.method === 'POST') {
-    return json({ token: 'demo.token', user: { id: 1, username: 'demo', role: 'admin' } });
-  }
-  // Nothing is stored in the demo: accept the change, keep the token.
-  if (ctx.url.pathname === '/api/auth/password' && ctx.method === 'POST') {
-    return json({ ok: true, token: 'demo.token' });
-  }
-  if (ctx.url.pathname === '/api/auth/username' && ctx.method === 'POST') {
-    const raw = (ctx.body as { new_username?: unknown } | undefined)?.new_username;
-    const name = typeof raw === 'string' ? raw.trim() : 'demo';
-    return json({ token: 'demo.token', user: { id: 1, username: name, role: 'admin' } });
-  }
-  return null;
 }
 
 function handleHealthSystem(ctx: RouteCtx): Response | null {

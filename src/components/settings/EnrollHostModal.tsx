@@ -8,6 +8,7 @@ import { hubEndpoint } from '../../lib/hubEndpoint';
 import { ModalShell, WarningBanner, CopyValueBlock } from './_modalParts';
 import {
   buildInstallCommands,
+  PlainHttpWarning,
   InstallModePicker,
   LABEL_KEY_BY_MODE,
   type InstallMode,
@@ -144,6 +145,7 @@ export default function EnrollHostModal({ onClose }: Props) {
       {stage === 'token' && result && (
         <>
           <WarningBanner>{t('hosts.token_warning')}</WarningBanner>
+          <PlainHttpWarning hub={hub} />
 
           <CopyValueBlock
             label={t('hosts.host_id')}

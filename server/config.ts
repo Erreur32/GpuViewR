@@ -17,13 +17,13 @@ export const config = {
   // aggregator-only mode (no local sidecar).
   localAgentBootstrap: process.env.LOCAL_AGENT_BOOTSTRAP || '',
   // Dedicated key for at-rest encryption of exporter secrets (MQTT
-  // password, InfluxDB token, Telegram bot token — see
+  // password, InfluxDB token, Telegram bot token) and two-factor secrets (see
   // server/utils/atRestCrypto.ts). Optional: falls back to jwtSecret
-  // below when unset, so no existing install needs a new env var. Set
-  // it explicitly to decouple secret-at-rest encryption from JWT
-  // signing — rotating JWT_SECRET (an auth concern) then no longer
-  // makes previously-encrypted exporter secrets undecryptable.
+  // below when unset, so no existing install needs a new env var.
   encryptionKey: process.env.ENCRYPTION_KEY || '',
+  // Reverse proxies whose X-Forwarded-* headers are believed (see
+  // utils/clientIp.ts). This machine only unless told otherwise.
+  trustProxy: process.env.TRUST_PROXY || 'loopback',
   // HTTPS port for agents, with the hub's own pinned certificate (see
   // services/agentTls.ts). 0 = off. The first is the port agents connect
   // to, the second the one bound here: they differ behind a Docker mapping.

@@ -5,6 +5,28 @@ All notable changes to GpuViewR are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Security
+
+- **The sign-in limit could be bypassed** by sending a different `X-Forwarded-For` on every request. The header is now only believed from a declared reverse proxy (`TRUST_PROXY`, this machine by default).
+- **Wrong passwords lock**: 5 for one account from one address, 20 from one address, 100 for one account, then a 15 minute wait. The counts survive a restart.
+- **The session is an HttpOnly cookie**, out of reach of scripts, and signing out ends it on the hub. The live stream no longer carries a token in its address.
+- The answer to a wrong sign-in no longer tells whether the account exists.
+- Adding a host, rotating its token, creating an API token or an account asks for the password again after 10 minutes.
+- Wrong tokens can no longer keep a good agent out, even from the same address.
+- Agent installers: the code is never sent on to a redirect, and an `http://` hub needs `--allow-http` (`-AllowHttp` on Windows).
+
+### Added
+
+- **Two-factor sign-in** (optional), in Settings > General: authenticator app and ten recovery codes. `reset-password.ts <user> --disable-2fa` turns it off if the phone is lost.
+- Sign-ins, refusals and account changes are in the logs (scope `auth`).
+
+### Changed
+
+- **Everyone has to sign in again once** after the update.
+- **Behind a reverse proxy that isn't on the hub's machine, or with Docker, set `TRUST_PROXY`**: the hub logs the line to add. See Docs/INSTALL.md.
+
 ## [0.19.1] - 2026-12-19
 
 ### Fixed

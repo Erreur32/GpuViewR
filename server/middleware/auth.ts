@@ -1,30 +1,22 @@
 import type { Request, Response, NextFunction } from 'express';
-import { authService, type JwtPayload } from '../services/authService.js';
+import { isRecentlyConfirmed, requestSession, type SessionUser } from '../services/sessionService.js';
 
 declare global {
   // eslint-disable-next-line @typescript-eslint/no-namespace
   namespace Express {
     interface Request {
-      user?: JwtPayload;
+      user?: SessionUser;
     }
   }
 }
 
-/** Extracts and verifies the Bearer JWT from a request, or null if
- *  absent/invalid/expired. Shared by requireAuth below and any route
- *  that needs to check auth optionally (e.g. /api/auth/register,
- *  which must stay reachable unauthenticated for the bootstrap case
- *  and so can't sit behind requireAuth as route-level middleware). */
-export function getBearerPayload(req: Request): JwtPayload | null {
-  const header = req.headers.authorization;
-  if (!header?.startsWith('Bearer ')) return null;
-  return authService.verifyToken(header.slice('Bearer '.length));
-}
+// `code` is what the browser acts on (src/lib/api.ts): sign in again, or type
+// the password again.
 
 export function requireAuth(req: Request, res: Response, next: NextFunction) {
-  const payload = getBearerPayload(req);
-  if (!payload) return res.status(401).json({ error: 'Invalid or expired token' });
-  req.user = payload;
+  const session = requestSession(req, res);
+  if (!session) return res.status(401).json({ error: 'Sign in again', code: 'SIGNED_OUT' });
+  req.user = session;
   next();
 }
 
@@ -32,5 +24,16 @@ export function requireAdmin(req: Request, res: Response, next: NextFunction) {
   if (req.user?.role !== 'admin') {
     return res.status(403).json({ error: 'Admin only' });
   }
+  next();
+}
+
+export function askPasswordAgain(res: Response) {
+  return res.status(403).json({ error: 'Type your password again to confirm', code: 'PASSWORD_REQUIRED' });
+}
+
+/** For changes that hand out access (agents, API tokens, accounts, two-factor):
+ *  a session left open on a desk is not enough. */
+export function requireRecentPassword(req: Request, res: Response, next: NextFunction) {
+  if (!req.user || !isRecentlyConfirmed(req.user)) return askPasswordAgain(res);
   next();
 }

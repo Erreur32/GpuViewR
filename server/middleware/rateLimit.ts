@@ -1,43 +1,22 @@
-import rateLimit from 'express-rate-limit';
+import { rateLimit } from 'express-rate-limit';
 
-// Generic API limiter — protects every Express route from accidental
-// floods or abusive scraping. Numbers are per-IP per-window.
-export const apiLimiter = rateLimit({
-  windowMs: 60_000,
-  limit: 600,
-  standardHeaders: 'draft-7',
-  legacyHeaders: false,
-});
+/** Per address (req.ip, see utils/clientIp.ts) and minute. */
+const perMinute = (limit: number, skipSuccessfulRequests = false) =>
+  rateLimit({ windowMs: 60_000, limit, standardHeaders: 'draft-7', legacyHeaders: false, skipSuccessfulRequests });
 
-// Stricter limiter for authentication endpoints to slow brute-force
-// attempts on /api/auth/login. Keep room for legitimate retries / page
-// reloads but cap clearly below a useful guessing rate.
-export const authLimiter = rateLimit({
-  windowMs: 60_000,
-  limit: 10,
-  standardHeaders: 'draft-7',
-  legacyHeaders: false,
-  skipSuccessfulRequests: true,
-});
+// Every API route: accidental floods and scraping.
+export const apiLimiter = perMinute(600);
 
-// Public Prometheus exposition endpoint is hit on a regular scrape
-// interval. Allow a comfortable rate so a healthy scraper never trips
-// the limiter, while still blocking pathological loops.
-export const metricsLimiter = rateLimit({
-  windowMs: 60_000,
-  limit: 120,
-  standardHeaders: 'draft-7',
-  legacyHeaders: false,
-});
+// All of /api/auth, failures only. The lockout itself is services/loginGuard.ts.
+export const authLimiter = perMinute(10, true);
 
-// Public, unauthenticated bare-metal install endpoints (/install.sh,
-// /agent.mjs). They're hit at most a handful of times per host during
-// enrollment; anything beyond that is either pathological retry loops
-// or scraping. A tight cap keeps the hub safe without affecting any
-// real install workflow.
-export const installLimiter = rateLimit({
-  windowMs: 60_000,
-  limit: 30,
-  standardHeaders: 'draft-7',
-  legacyHeaders: false,
-});
+// Routes that hash a password or check a code, successes included: hashing
+// costs CPU. Room for a full two-factor setup with a few typos.
+export const credentialLimiter = perMinute(20);
+
+// Prometheus scrapes on a regular interval: a healthy scraper never trips it.
+export const metricsLimiter = perMinute(120);
+
+// Public install endpoints (/install.sh, /agent.mjs), hit a few times per
+// host during enrollment.
+export const installLimiter = perMinute(30);

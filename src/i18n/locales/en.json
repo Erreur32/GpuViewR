@@ -21,10 +21,18 @@
     "signed_in_as": "Signed in as {{user}}",
     "profile": "Profile",
     "logout": "Sign out",
-    "session_expired": "Your session has expired, sign in again. (Happens after a hub reset or token rotation.)",
+    "session_expired": "Your session has expired, sign in again. (Also happens once after a hub update that changes the sign-in.)",
     "errors": {
       "invalid": "Invalid credentials"
-    }
+    },
+    "logout_failed": "Sign-out failed, you are still signed in",
+    "code_title": "Two-factor code",
+    "code_label": "Code",
+    "code_help": "The 6 digits from your authenticator app, or one of your recovery codes.",
+    "code_back": "Back",
+    "confirm_title": "Type your password again",
+    "confirm_hint": "This change gives access to the hub or to a machine. Your password is then good for 10 minutes.",
+    "confirm_submit": "Confirm"
   },
   "dashboard": {
     "live": "LIVE",
@@ -453,7 +461,28 @@
     "process_filter_help": "Process table: hide processes using less GPU memory (VRAM + GTT) than the threshold. Also switched from the toggle under the table and the filter button above it. Saved in this browser.",
     "process_filter_threshold": "Threshold",
     "tab_api": "API",
-    "tab_mcp": "MCP"
+    "tab_mcp": "MCP",
+    "totp_title": "Two-factor sign-in",
+    "totp_on": "On",
+    "totp_off": "Off",
+    "totp_off_help": "After the password, the hub also asks for a code from an app on your phone (Aegis, Google Authenticator, Bitwarden...). A stolen password is then not enough.",
+    "totp_start": "Turn on",
+    "totp_scan": "Scan this QR code with your authenticator app, then type the code it shows. Other browsers will be signed out.",
+    "totp_manual": "Can't scan? Type this key in the app:",
+    "totp_qr_alt": "QR code for the authenticator app",
+    "totp_code": "Code from the app",
+    "totp_confirm": "Confirm",
+    "totp_enabled": "Two-factor sign-in is on.",
+    "totp_disabled": "Two-factor sign-in is off.",
+    "totp_codes_help": "Keep these recovery codes away from your phone. Each one works once, in place of a code, if you lose the phone. They are shown only now.",
+    "totp_codes_copy": "Copy the codes",
+    "totp_codes_copied": "Codes copied.",
+    "totp_codes_saved": "I have saved them",
+    "totp_codes_left": "Recovery codes left: {{n}}.",
+    "totp_change_help": "Type a code to get new recovery codes or to turn it off.",
+    "totp_change_code": "Code from the app, or a recovery code",
+    "totp_new_codes": "New recovery codes",
+    "totp_disable": "Turn off"
   },
   "updates": {
     "available_title": "GpuViewR {{version}} is available",
@@ -754,7 +783,8 @@
     "delete_unknown_mode_warning": "This agent never reported its install method (older agent version). Pick the tab that matches how you actually installed it before copying the command, otherwise it will silently do nothing.",
     "uninstall_cmd": "Uninstall command",
     "delete_confirm": "Delete from hub",
-    "delete_history_kept": "Historical metrics (gpu_metrics, alert_events) are kept under this host id for audit. Re-enrolling later creates a fresh UUID, old data won't be linked."
+    "delete_history_kept": "Historical metrics (gpu_metrics, alert_events) are kept under this host id for audit. Re-enrolling later creates a fresh UUID, old data won't be linked.",
+    "http_warning": "This hub is reached over plain HTTP: anyone on the network path can read the code and the token, or change the script. Use the hub over HTTPS, or open its own HTTPS port for agents (AGENT_TLS_PORT)."
   },
   "llm": {
     "rules_title": "Naming rules",
