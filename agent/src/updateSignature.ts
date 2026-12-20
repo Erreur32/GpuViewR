@@ -1,6 +1,7 @@
-// Signature check of the bundles pushed by a hub. The private key only
-// exists in the release pipeline (agent/scripts/sign.mjs), so a hub, even
-// taken over, can distribute an official bundle but not its own code.
+// Signature check of the bundles pushed by a hub. The private key stays
+// with the owner (agent/scripts/sign.mjs), so a hub or a GitHub
+// account, even taken over, can distribute an official bundle but not its
+// own code.
 
 import { createHash, createPublicKey, verify } from "node:crypto";
 

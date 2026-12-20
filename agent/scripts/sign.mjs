@@ -1,26 +1,99 @@
-// Signs dist/agent.mjs for hub-pushed updates, checked by
-// agent/src/updateSignature.ts. Usage: node scripts/sign.mjs <key.pem>
-// Writes dist/agent.mjs.sig: { version, sha256, signature }.
+// The release signature of the agent bundle, kept in agent/signature.json and
+// checked by the agents (src/updateSignature.ts). The private key never goes
+// to GitHub: someone who takes over the account cannot sign.
+//   prepare  dist/agent.mjs is final: ask for its signature
+//   pending  print the version waiting for a signature, nothing if none
+//   sign     sign it, in a terminal: openssl asks for the passphrase
+//   check    refuse a bundle that is not the signed one, then write
+//            dist/agent.mjs.sig for the hub (image build)
 
-import { createHash, createPrivateKey, createPublicKey, sign } from 'node:crypto';
-import { readFileSync, writeFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
+import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { refusalReason, signedMessage } from '../src/updateSignature.ts';
 
-const keyFile = process.argv[2];
-if (!keyFile) throw new Error('Usage: node scripts/sign.mjs <private-key.pem>');
+// Full path: the passphrase is typed into it.
+const OPENSSL = '/usr/bin/openssl';
+const root = resolve(import.meta.dirname, '..');
+const BUNDLE = join(root, 'dist', 'agent.mjs');
+const SIGNATURE = join(root, 'signature.json');
 
-const file = (path) => fileURLToPath(new URL(`../${path}`, import.meta.url));
-const { version } = JSON.parse(readFileSync(file('package.json'), 'utf8'));
-const key = createPrivateKey(readFileSync(keyFile));
-if (key.asymmetricKeyType !== 'ed25519') throw new Error('The signing key must be Ed25519');
+const readBundle = () => {
+  const bundle = readFileSync(BUNDLE);
+  const { version } = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
+  return { bundle, version, sha256: createHash('sha256').update(bundle).digest('hex') };
+};
+const readSignature = () => JSON.parse(readFileSync(SIGNATURE, 'utf8'));
+const save = (file, content) => writeFileSync(file, `${JSON.stringify(content, null, 2)}\n`);
 
-const bundle = readFileSync(file('dist/agent.mjs'));
-// A key the agents don't know would make them refuse every update.
-const publicKey = createPublicKey(key).export({ type: 'spki', format: 'der' }).toString('base64');
-if (!bundle.includes(publicKey)) throw new Error('This key is not in UPDATE_PUBLIC_KEYS (src/updateSignature.ts)');
+/** Throws unless the agents would accept this signature. */
+function assertAccepted({ bundle, version }, signature) {
+  const reason = refusalReason({ bundle, version, signature }, version);
+  if (reason) throw new Error(`agents would refuse it: ${reason}`);
+}
 
-const sha256 = createHash('sha256').update(bundle).digest('hex');
-// Keep in sync with signedMessage() in src/updateSignature.ts.
-const signature = sign(null, Buffer.from(`gpuviewr-agent-update\n${version}\n${sha256}`), key).toString('base64');
-writeFileSync(file('dist/agent.mjs.sig'), JSON.stringify({ version, sha256, signature }));
-console.log(`Signed agent ${version} (${sha256.slice(0, 12)})`);
+function opensslSign(message) {
+  const work = mkdtempSync(join(tmpdir(), 'gpuviewr-sign-'));
+  try {
+    const file = join(work, 'message');
+    writeFileSync(file, message);
+    const key = process.env.AGENT_SIGNING_KEY || join(homedir(), '.config', 'agent-signing', 'gpuviewr.key');
+    return execFileSync(OPENSSL, ['pkeyutl', '-sign', '-rawin', '-inkey', key, '-in', file], {
+      stdio: ['inherit', 'pipe', 'inherit'],
+    }).toString('base64');
+  } finally {
+    rmSync(work, { recursive: true, force: true });
+  }
+}
+
+const actions = {
+  prepare() {
+    const { version, sha256 } = readBundle();
+    const current = existsSync(SIGNATURE) ? readSignature() : {};
+    if (current.signature && current.version === version && current.sha256 === sha256) {
+      console.log(`Agent ${version} is signed already`);
+      return;
+    }
+    save(SIGNATURE, { version, sha256, signature: '' });
+    console.log(`Agent ${version} (${sha256.slice(0, 12)}) waits for its signature`);
+  },
+  pending() {
+    if (!existsSync(SIGNATURE)) return;
+    const { version, signature } = readSignature();
+    if (!signature) console.log(`v${version}`);
+  },
+  sign() {
+    const built = readBundle();
+    const { version, sha256, signature } = readSignature();
+    if (signature) throw new Error('nothing waits for a signature');
+    if (version !== built.version || sha256 !== built.sha256) throw new Error('the agent changed since "prepare"');
+    const made = opensslSign(signedMessage(version, sha256));
+    assertAccepted(built, made);
+    save(SIGNATURE, { version, sha256, signature: made });
+    console.log(`Agent ${version} (${sha256.slice(0, 12)}) signed`);
+  },
+  check() {
+    const built = readBundle();
+    const signed = readSignature();
+    if (signed.version !== built.version || signed.sha256 !== built.sha256) {
+      throw new Error(`signature.json is for ${signed.version} (${signed.sha256}), not ${built.version} (${built.sha256})`);
+    }
+    assertAccepted(built, signed.signature);
+    save(`${BUNDLE}.sig`, signed);
+    console.log(`Agent ${built.version} (${built.sha256.slice(0, 12)}): signature OK`);
+  },
+};
+
+const action = process.argv[2] ?? '';
+if (!Object.hasOwn(actions, action)) {
+  console.error(`Usage: node agent/scripts/sign.mjs <${Object.keys(actions).join('|')}>`);
+  process.exit(2);
+}
+try {
+  actions[action]();
+} catch (err) {
+  console.error(`Agent signature, ${action}: ${err.message}`);
+  process.exit(1);
+}
