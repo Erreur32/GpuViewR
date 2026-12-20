@@ -3,7 +3,8 @@
 // to GitHub: someone who takes over the account cannot sign.
 //   prepare  dist/agent.mjs is final: ask for its signature
 //   pending  print the version waiting for a signature, nothing if none
-//   sign     sign it, in a terminal: openssl asks for the passphrase
+//   sign     sign it: openssl asks for the passphrase in the terminal, or
+//            reads it from the file named by AGENT_SIGNING_PASS_FILE
 //   check    refuse a bundle that is not the signed one, then write
 //            dist/agent.mjs.sig for the hub (image build)
 
@@ -40,7 +41,10 @@ function opensslSign(message) {
     const file = join(work, 'message');
     writeFileSync(file, message);
     const key = process.env.AGENT_SIGNING_KEY || join(homedir(), '.config', 'agent-signing', 'gpuviewr.key');
-    return execFileSync(OPENSSL, ['pkeyutl', '-sign', '-rawin', '-inkey', key, '-in', file], {
+    // The path only: the passphrase itself never shows in the process list.
+    const passFile = process.env.AGENT_SIGNING_PASS_FILE;
+    const passin = passFile ? ['-passin', `file:${passFile}`] : [];
+    return execFileSync(OPENSSL, ['pkeyutl', '-sign', '-rawin', '-inkey', key, ...passin, '-in', file], {
       stdio: ['inherit', 'pipe', 'inherit'],
     }).toString('base64');
   } finally {
