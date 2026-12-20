@@ -235,6 +235,7 @@ echo -e "  ${C}  agent/package-lock.json${R}"
 echo -e "  ${C}  README.md${R}"
 echo -e "  ${C}  sonar-project.properties${R}"
 echo -e "  ${C}  CHANGELOG.md${R}"
+echo -e "  ${C}  agent/signature.json${R}  (last step: npm run sign:prepare, then the owner signs)"
 echo ""
 echo -e "  ${Y}⚠${R}  Use ${B}git add -A${R} to stage ALL updated files."
 

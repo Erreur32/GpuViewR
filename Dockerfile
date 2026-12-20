@@ -37,13 +37,13 @@ RUN npm run build
 # agent.mjs to exist. Building it here means a single docker compose
 # up gives users the curl install for free, no extra step.
 RUN npm run build:agent
-# Signature agents require before installing a bundle pushed by the hub.
-# CI sets SIGN_AGENT=1 and mounts the key (never stored in a layer); a local
-# build has none, its agents are then updated with the installer.
-ARG SIGN_AGENT=0
-RUN --mount=type=secret,id=agent_signing_key \
-    if [ "$SIGN_AGENT" = "1" ]; then node agent/scripts/sign.mjs /run/secrets/agent_signing_key; \
-    else echo '{}' > agent/dist/agent.mjs.sig; fi
+# Signature agents require before installing a bundle pushed by the hub. Made
+# by hand (agent/scripts/sign.mjs), only checked here. CI sets REQUIRE_SIGNED=1
+# and stops on a missing one; a hub built from modified sources has none, its
+# agents are then updated with the installer.
+ARG REQUIRE_SIGNED=0
+RUN node agent/scripts/sign.mjs check \
+  || { [ "$REQUIRE_SIGNED" = "0" ] && echo '{}' > agent/dist/agent.mjs.sig; }
 
 # Drop devDependencies, keep compiled native binaries
 RUN npm prune --production && npm cache clean --force

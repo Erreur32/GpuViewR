@@ -262,7 +262,7 @@ function bootstrapCooldownFromDb(): void {
   if (restored > 0) logger.info('agent', `Auto-update cooldown bootstrapped from DB: ${restored} host(s)`);
 }
 
-/** Written by agent/scripts/sign.mjs next to the bundle, in official images. */
+/** Written next to the bundle by `agent/scripts/sign.mjs check`, in the image build. */
 function readBundleSignature(sha256: string, hubVersion: string): string | null {
   try {
     const sig = JSON.parse(fs.readFileSync(`${BUNDLE_PATH}.sig`, 'utf8')) as Record<string, unknown>;

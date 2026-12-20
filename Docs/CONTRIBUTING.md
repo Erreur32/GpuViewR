@@ -68,9 +68,14 @@ Then:
 2. Edit `commit-message.txt`.
 3. Run `npm ci` at the root and in `agent/` to catch lockfile drift, plus
    the checks above.
-4. `git add -A && git commit -F commit-message.txt`, push the branch, open
+4. Last, once the agent no longer changes: `npm run sign:prepare`, then the
+   owner of the release key runs `node agent/scripts/sign.mjs sign` in a
+   terminal. The result, `agent/signature.json`, is part of the commit. The
+   image build stops, on the PR too, when it does not match the agent. Any
+   change to the agent bundle needs a new signature.
+5. `git add -A && git commit -F commit-message.txt`, push the branch, open
    the PR.
-5. Once merged and SonarCloud is green on `main`, tag the merge commit:
+6. Once merged and SonarCloud is green on `main`, tag the merge commit:
 
 ```bash
 git tag -a vX.Y.Z -m "Release vX.Y.Z" <merge-commit>

@@ -149,8 +149,8 @@ atomically and the agent restarts:
 | macOS | Swapped in place, `launchctl kickstart -k` restarts the LaunchAgent |
 | Docker | Not supported: the bundle lives in the read-only image. Use `docker compose pull && docker compose up -d` |
 
-**Hub built from source.** Only the official images carry the signature.
-Agents of a hub you build yourself refuse its updates: re-run the installer
+**Hub built from source.** The signature only covers the official agent.
+Agents of a hub built with a modified one refuse its updates: re-run the installer
 (`--upgrade` on Linux) after each hub update.
 
 **Refusing hub updates on a machine.** The toggle lives on the hub, so it
