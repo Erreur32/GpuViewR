@@ -52,7 +52,7 @@ Installs Node 22 if missing and sets up a systemd unit in
 `/opt/gpuviewr-agent/`. NVIDIA needs the driver (`nvidia-smi`), AMD the
 amdgpu driver (ROCm optional), Intel the i915 or xe driver.
 
-**Intel GPUs (v0.11.0, not yet validated on real hardware)**: metrics and
+**Intel GPUs (experimental, not yet validated on real hardware)**: metrics and
 the process list come from sysfs and DRM fdinfo, no vendor tool. GPU % is
 measured on i915 only (xe reports engine cycles, not time), memory total is
 unknown, and an integrated GPU shows the system memory mapped to it. For a
