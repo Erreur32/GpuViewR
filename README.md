@@ -72,9 +72,10 @@
 
 ## Features
 
-- **One dashboard for a mixed fleet**: one hub, lightweight agents on Linux (systemd or Docker), Windows and macOS, each host with its own colour on every chart; an agent can report to several hubs
+- **One dashboard for a mixed fleet**: GPUs auto-detected, several per host; one hub, lightweight agents on Linux (systemd or Docker), Windows and macOS, each host with its own colour on every chart; an agent can report to several hubs
 - **LLM-aware process view**: Ollama, llama.cpp, vLLM and more, with the model name and its state (loaded, asleep, unload countdown) asked from the servers themselves, VRAM + GTT, container, "LLM only" filter, top over 24 h
-- **Alerts**: sustain and cooldown, Discord, Telegram, MQTT, webhook
+- **Alerts** on GPU metrics and on processes: sustain and cooldown, Discord, Telegram, MQTT, webhook
+- **Agent auto-update** from the hub, opt-in per host
 - **Exports**: Prometheus, InfluxDB, MQTT
 - **API and MCP**: a read-only REST API (`/api/v1`) and MCP server (`/mcp`) so scripts and AI assistants such as Claude Code can query your fleet; off by default ([Docs/API.md](Docs/API.md))
 - **Secure by default**: HttpOnly session, lockout after wrong passwords, optional two-factor sign-in, HTTPS port with a pinned certificate for agents, agent updates signed by the owner and checked before they run

@@ -1,8 +1,6 @@
 # GpuViewR Agent
 
-Lightweight remote collector for the GpuViewR fleet. Lives on each machine you want to monitor and pushes `nvidia-smi` samples to a central hub over an outbound WebSocket.
-
-> v0.3.0 — GPU samples only. `system / temps / processes` capabilities are negotiated in the hello frame but ship as no-ops on the wire side until jalon 5 of the multi-host plan ([Docs/MULTI_HOST_PLAN.md](../Docs/MULTI_HOST_PLAN.md)).
+Lightweight remote collector for the GpuViewR fleet. Lives on each machine you want to monitor and pushes GPU metrics (NVIDIA, AMD, Intel, Apple Silicon), system metrics and the GPU process list to a central hub over an outbound WebSocket.
 
 ## Quick start (curl install.sh, recommended)
 
@@ -60,7 +58,7 @@ docker run -d --name gpuviewr-agent \
   ghcr.io/erreur32/gpuviewr-agent:latest
 ```
 
-The card on the hub's `/fleet` view turns green within 1–3 seconds.
+The card on the hub's `/fleet` view turns green within 1 to 3 seconds.
 
 ### Pre-requisites on the remote host
 
@@ -211,7 +209,7 @@ before attaching it.
 | Var           | Description                                                                                                                                         |
 | ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `HUB_URL`     | Full WS URL, e.g. `wss://gpu.example.com/agent`. `ws://` is allowed only against loopback / RFC1918 private ranges; against a public host it warns. |
-| `HOST_ID`     | UUID issued by the hub at enrollment. **Never** put `local` here — that ID is reserved for the hub's own collector.                                 |
+| `HOST_ID`     | UUID issued by the hub at enrollment. **Never** put `local` here: that ID is reserved for the hub's own collector.                                 |
 | `AGENT_TOKEN` | Opaque secret issued by the hub at enrollment. Stored as a bcrypt hash on the hub. Shown to you exactly once.                                       |
 
 ### Optional
@@ -220,11 +218,11 @@ before attaching it.
 | ---------------------- | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `TICK_MS`              | `1000`                       | nvidia-smi sample interval (the cheap `--query-gpu` call).                                                                                                                                                                                                               |
 | `PCIE_TICK_MS`         | `5000`                       | Refresh cadence for the expensive `nvidia-smi -q` (PCIe RX/TX). Decoupled from `TICK_MS` because the full-driver dump is ~5x more costly to spawn and PCIe throughput moves slowly. Raise to lower CPU further; lower toward `TICK_MS` if you need 1 Hz PCIe sparklines. |
-| `FEATURES`             | `gpu,system,temps,processes` | CSV of collectors to advertise in the hello frame. In v0.3.0 only `gpu` actually publishes; the others are reserved.                                                                                                                                                     |
+| `FEATURES`             | `gpu,system,temps,processes` | CSV of collectors to publish. Drop `processes` to stop sending the process list.                                                                                                                                                     |
 | `LOG_LEVEL`            | `info`                       | `debug` / `info` / `warn` / `error`.                                                                                                                                                                                                                                     |
 | `NVIDIA_SMI_PATH`      | `nvidia-smi`                 | Override if the binary lives elsewhere (WSL2, exotic packaging).                                                                                                                                                                                                         |
 | `RECONNECT_MAX_MS`     | `30000`                      | Cap on the exponential reconnect backoff.                                                                                                                                                                                                                                |
-| `AGENT_BUFFER_PERSIST` | `0`                          | Reserved for v0.3.1 (disk-mirrored ring buffer).                                                                                                                                                                                                                         |
+| `AGENT_BUFFER_PERSIST` | `0`                          | Reserved, no effect for now (disk-mirrored ring buffer).                                                                                                                                                                                                                         |
 | `AGENT_LABEL`          | _(none)_                     | Optional hostname hint sent in the hello frame. The hub-assigned label wins if both are set.                                                                                                                                                                             |
 | `HUB_CERT`             | (empty)                      | The hub's own certificate (base64, from `/agent-cert`), the only one trusted. Needs `wss://`. `HUB_CERTS` with `HUB_URLS`, entries may be empty. |
 | `TLS_INSECURE`         | `0`                          | Disable cert verification. Dev only.                                                                                                                                                                                                                                     |
@@ -251,10 +249,10 @@ Look for your `HOST_ID` with `status: "online"` and a recent `last_seen`.
 | Symptom                                                  | Likely cause                                                                                                                   |
 | -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
 | `Fatal close code 4001` repeated then exit               | `HOST_ID` or `AGENT_TOKEN` wrong, or the host was deleted on the hub. Re-enroll.                                               |
-| `nvidia-smi not found at nvidia-smi — exiting`           | NVIDIA Container Toolkit missing or the binary is at a non-standard path. Test with `docker exec gpuviewr-agent nvidia-smi`.   |
+| `nvidia-smi not found at nvidia-smi, exiting`           | NVIDIA Container Toolkit missing or the binary is at a non-standard path. Test with `docker exec gpuviewr-agent nvidia-smi`.   |
 | Stuck reconnecting, no welcome                           | `HUB_URL` typo, or the hub's `/agent` endpoint isn't proxied through your reverse proxy. WS upgrade headers must pass through. |
 | Hub shows `lagging` then `offline` while the agent is up | Clock drift > 30s; install NTP. The watchdog is keyed off `last_seen` reported by the hub.                                     |
-| `1008 Policy Violation` close                            | Hub's rate limit (100 msg/s/session) tripped. Don't spam frames — `TICK_MS` should stay ≥ 100.                                 |
+| `1008 Policy Violation` close                            | Hub's rate limit (100 msg/s/session) tripped. Don't spam frames: `TICK_MS` should stay ≥ 100.                                 |
 
 ## Building the Docker image yourself
 
@@ -268,4 +266,4 @@ The image is `node:22-trixie-slim` (Debian) with a single bundled `agent.mjs` an
 
 ## Versioning
 
-The agent's semver is tied to the hub's — the same git tag publishes both `ghcr.io/erreur32/gpuviewr:X.Y.Z` and `ghcr.io/erreur32/gpuviewr-agent:X.Y.Z`. The wire protocol has its own `protocol_ver` field (currently `1`) advertised in the welcome / hello frames so a newer hub can keep supporting an older agent for at least one minor cycle.
+The agent's semver is tied to the hub's: the same git tag publishes both `ghcr.io/erreur32/gpuviewr:X.Y.Z` and `ghcr.io/erreur32/gpuviewr-agent:X.Y.Z`. The wire protocol has its own `protocol_ver` field (currently `1`) advertised in the welcome / hello frames Every 1.x agent works with every 1.x hub; a change of `protocol_ver` that drops older agents waits for 2.0.
