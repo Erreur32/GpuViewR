@@ -93,6 +93,11 @@ The UI shows a banner when a new release is available. Agents with
 auto-update enabled follow the hub automatically, see
 [Remote hosts](REMOTE_HOSTS.md#auto-update).
 
+Image tags: `latest` follows every release; `1` follows every 1.x release
+(no breaking change, see [Stability](../README.md#stability)); `1.0` and
+`1.0.0` pin a minor or an exact version. Coming from a 0.x release: see
+[Migration](MIGRATION.md#from-0x-to-10).
+
 ## Supported hub platforms
 
 The hub image is published for `linux/amd64` and `linux/arm64`, so it runs

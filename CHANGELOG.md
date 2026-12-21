@@ -5,6 +5,30 @@ All notable changes to GpuViewR are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.0] - 2026-12-21
+
+**First stable release.** GpuViewR now follows Semantic Versioning: every
+1.x release keeps 1.x agents, the REST API (`/api/v1`), the MCP tools, the
+Prometheus metric names and the `.env` settings working. Anything that
+breaks one of them waits for 2.0. See "Stability" in the README.
+
+Nothing to do when coming from 0.20.x: pull and restart. From an older
+0.x release: Docs/MIGRATION.md lists the steps by hand.
+
+### What 1.0 covers
+
+- Hub on Linux + Docker (amd64, arm64), monitoring its own GPU or acting as an aggregator.
+- Agents on Linux (NVIDIA, AMD with APUs, systemd or Docker) and Windows (NVIDIA, AMD), used daily.
+- LLM-aware process view (Ollama, llama.cpp, vLLM and more), alerts, Prometheus / InfluxDB / MQTT exports, read-only API and MCP server.
+- Security work of 0.18 to 0.20: agent updates signed by the owner, enrolment code, HTTPS port with a pinned certificate, HttpOnly session, lockout, two-factor sign-in.
+
+### Changed
+
+- README rewritten: what is stable, what is experimental, the stability promise.
+- macOS agent, Intel GPUs, Radeon fan speed, machine fan fallback and the hub on macOS or Windows are marked **experimental** (never confirmed on real hardware) and stay outside the 1.x promise until someone reports them.
+- Docker images also get the `1` tag, which follows every 1.x release (Docs/INSTALL.md, Update).
+- Docs/MIGRATION.md: new "From 0.x to 1.0" section.
+
 ## [0.20.2] - 2026-12-20
 
 ### Security

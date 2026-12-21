@@ -1,7 +1,12 @@
-release: v0.20.2 AppArmor and Docker agents, agent signed by hand
+release: v1.0.0 first stable release
 
-- Docker agents: the compose files set apparmor:unconfined on the agent, so it
-  can read the processes started directly on the host
-- The help about processes hidden by AppArmor gives the lines to copy
-- INSTALL.md: pid: host in the NVIDIA compose example
-- Agent updates are signed by the owner, the key is no longer on GitHub
+GpuViewR follows Semantic Versioning from now on: 1.x agents, the
+REST API, MCP tools, Prometheus metric names and .env settings stay
+compatible across 1.x.
+
+- README rewritten: stable and experimental support, stability promise,
+  image tags (latest, 1, 1.0, 1.0.0)
+- Docs/MIGRATION.md: "From 0.x to 1.0" section
+- Docs/INSTALL.md: image tags in the Update section
+- macOS agent, Intel, Radeon fan, machine fan fallback, hub on macOS or
+  Windows marked experimental
