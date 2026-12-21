@@ -20,6 +20,8 @@
 
 **Real-time multi-host GPU monitoring, built for local LLMs. NVIDIA, AMD and Intel, single Docker image.**
 
+**Version 1.0: stable.**
+
 </div>
 
 > 🧠 **Built for AI / LLM workloads** (Ollama, llama.cpp, vLLM, ComfyUI,
@@ -39,26 +41,16 @@
 </tr>
 <tr>
 <td align="center" valign="top"><b>NVIDIA</b><br/><sub>nvidia-smi + pmon</sub></td>
-<td align="center" valign="top"><b>AMD</b><br/><sub>ROCm / sysfs amdgpu</sub></td>
+<td align="center" valign="top"><b>AMD</b><br/><sub>sysfs amdgpu, ROCm optional</sub></td>
 <td align="center" valign="top"><b>Linux</b><br/><sub>systemd / Docker</sub></td>
-<td align="center" valign="top"><b>Windows</b><br/><sub>Scheduled Task - PDH</sub></td>
-<td align="center" valign="top"><b>macOS</b><br/><sub>Apple Silicon - LaunchAgent</sub></td>
+<td align="center" valign="top"><b>Windows</b><br/><sub>Scheduled Task, PDH</sub></td>
+<td align="center" valign="top"><b>macOS</b><br/><sub>Apple Silicon, experimental</sub></td>
 </tr>
 </table>
 
-**One dashboard for a mixed fleet**: NVIDIA, AMD and Intel GPUs on Linux,
-Windows and macOS, each host with its own colour on every chart.
-
-✅ **Agents used daily** on Linux (NVIDIA, AMD incl. APUs) and Windows
-(NVIDIA, AMD). Other combinations: see [what is tested](#roadmap-and-help-wanted).
-
-</div>
-
-<div align="center">
-
 [**Live demo**](https://erreur32.github.io/GpuViewR/) · [**Multi-host demo**](https://erreur32.github.io/GpuViewR/fleet?fleet=1) (synthetic data, runs entirely in the browser)
 
-[Install](#install) · [Add a machine](#add-a-machine) · [Documentation](#documentation) · [Contributing](Docs/CONTRIBUTING.md)
+[Install](#install) · [Add a machine](#add-a-machine) · [What is supported](#what-is-supported) · [Documentation](#documentation)
 
 </div>
 
@@ -80,116 +72,95 @@ Windows and macOS, each host with its own colour on every chart.
 
 ## Features
 
-- **NVIDIA, AMD, Intel**: auto-detected, multi-GPU per host
-- **Multi-host**: one hub, lightweight agents on Linux (systemd or Docker), Windows and macOS; an agent can also report to several hubs
-- **LLM-aware process view**: Ollama, llama.cpp, vLLM and more, model name and state (loaded / asleep / unload countdown) asked from the servers themselves, VRAM + GTT, container, "LLM only" filter, top over 24 h, process alerts
-- **Alerts**: sustain + cooldown, Discord / Telegram / MQTT / webhook
+- **One dashboard for a mixed fleet**: one hub, lightweight agents on Linux (systemd or Docker), Windows and macOS, each host with its own colour on every chart; an agent can report to several hubs
+- **LLM-aware process view**: Ollama, llama.cpp, vLLM and more, with the model name and its state (loaded, asleep, unload countdown) asked from the servers themselves, VRAM + GTT, container, "LLM only" filter, top over 24 h
+- **Alerts**: sustain and cooldown, Discord, Telegram, MQTT, webhook
 - **Exports**: Prometheus, InfluxDB, MQTT
-- **API and MCP powered**: a read-only REST API (`/api/v1`) and a read-only MCP server (`/mcp`) so scripts and AI assistants such as Claude Code can query your fleet; off by default, access tokens in Settings ([Docs/API.md](Docs/API.md))
-- **Agent auto-update** from the hub, signed, opt-in per host
-- **Secure sign-in**: lockout after wrong passwords, optional two-factor (authenticator app), HTTPS for agents without a domain name
-- **Single Docker image**, multi-arch (amd64 / arm64), English / French UI
+- **API and MCP**: a read-only REST API (`/api/v1`) and MCP server (`/mcp`) so scripts and AI assistants such as Claude Code can query your fleet; off by default ([Docs/API.md](Docs/API.md))
+- **Secure by default**: HttpOnly session, lockout after wrong passwords, optional two-factor sign-in, HTTPS port with a pinned certificate for agents, agent updates signed by the owner and checked before they run
+- **Single Docker image**, multi-arch (amd64, arm64), English and French UI
 
 ## Install
 
-**Where the hub runs** (it ships as a Docker image only):
-
-- **Linux + Docker** (amd64 or arm64), **stable**: full install, and the
-  only one where the hub also monitors its own GPU. Needs Docker with
-  Compose v2, plus the
-  [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/install-guide.html)
-  for NVIDIA. AMD only needs the `amdgpu` driver.
-- **macOS + Docker Desktop**, **in development**: aggregator only, the
-  Mac's own GPU is not seen. `install.sh` is Linux-only, set it up
-  [by hand](Docs/INSTALL.md#hub-on-macos-docker-desktop).
-- **Windows**, **in development**: no documented hub yet. Docker Desktop
-  on WSL2 should run it as an aggregator, untested.
-
-The hub on macOS and Windows needs user feedback to be finished, see
-[Roadmap and help wanted](#roadmap-and-help-wanted).
-
-The machines you monitor need no Docker: agents run natively on Linux,
-Windows and macOS, see [Add a machine](#add-a-machine).
-
-The steps below are for Linux.
-
-**1. Run the installer** in the directory that will hold the stack:
+The hub runs on **Linux with Docker** (Compose v2). For NVIDIA it also
+needs the
+[NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/install-guide.html);
+AMD only needs the `amdgpu` driver.
 
 ```bash
 mkdir -p /opt/gpuviewr && cd /opt/gpuviewr
 curl -fsSL https://raw.githubusercontent.com/Erreur32/GpuViewR/main/install.sh | bash
 ```
 
-It detects the GPU (NVIDIA, AMD or none), writes `docker-compose.yaml` and
-a `.env` with random secrets, then starts the stack. No GPU, or a missing
-toolkit: the hub still starts alone and tells you what to fix.
+The installer detects the GPU (NVIDIA, AMD or none), writes
+`docker-compose.yaml` and a `.env` with random secrets, then starts the
+stack. Open `http://<your-host-ip>:7510` and create the first account: it
+becomes admin.
 
-**2. Open** `http://<your-host-ip>:7510` and create the first account,
-it becomes admin.
+**Update:** `docker compose pull && docker compose up -d`. The images
+are tagged `latest`, `1` (any 1.x release, never a breaking change),
+`1.0` and `1.0.0`: pin the one you prefer in `docker-compose.yaml`.
 
-**Update:** `docker compose pull && docker compose up -d`. Docker agents
-installed before v0.13.0 need one extra mount, see
-[Troubleshooting](Docs/INSTALL.md#troubleshooting). Coming to v0.20.0: everyone
-signs in again once, and a hub behind a reverse proxy should set `TRUST_PROXY`,
-see [Behind a reverse proxy](Docs/INSTALL.md#behind-a-reverse-proxy).
-
-| Need | See |
-|---|---|
-| Write the compose file yourself (hub only, NVIDIA, AMD) | [Compose examples](Docs/INSTALL.md#compose-examples) |
-| Platform details and detection rules | [Supported hub platforms](Docs/INSTALL.md#supported-hub-platforms) |
-| `.env` settings, first login, troubleshooting | [Docs/INSTALL.md](Docs/INSTALL.md) |
+Compose files to write by hand, `.env` settings, reverse proxy, hub on
+macOS: [Docs/INSTALL.md](Docs/INSTALL.md).
 
 ## Add a machine
 
 In the hub: **Settings → Hosts → + Add host**. The dialog gives a
-ready-to-paste install command for Linux, Docker, Windows or macOS. Linux
-(NVIDIA, AMD) and Windows (NVIDIA) agents are used daily; macOS and Intel
-still need testers. See
-[Docs/REMOTE_HOSTS.md](Docs/REMOTE_HOSTS.md) for each platform, multi-hub
-and auto-update.
+ready-to-paste install command for Linux, Docker, Windows or macOS. The
+machines you monitor need no Docker. Details for each platform,
+multi-hub and auto-update: [Docs/REMOTE_HOSTS.md](Docs/REMOTE_HOSTS.md).
+
+## What is supported
+
+**Stable** (used daily, covered by the 1.x promise below):
+
+| | |
+|---|---|
+| Hub | Linux + Docker, amd64 and arm64 |
+| Linux agent, NVIDIA | systemd or Docker |
+| Linux agent, AMD | systemd or Docker, APUs included (Strix Halo), no ROCm needed |
+| Windows agent, NVIDIA | Scheduled Task |
+| Windows agent, AMD | GPU % and VRAM only, no fan, temperature or power (Windows does not expose them) |
+
+**Experimental** (works on test data, never confirmed on real hardware).
+A report, even "it works", moves it to stable: open an
+[issue](https://github.com/Erreur32/GpuViewR/issues).
+
+| | How you can help |
+|---|---|
+| macOS agent (Apple Silicon) | Two-minute capture: [Help the macOS agent](agent/README.md#help-the-macos-agent) |
+| Intel GPUs, Linux (i915 / xe) and Windows | Report GPU %, memory and the process list |
+| Fan speed on discrete Radeon cards, Linux | Compare the fan % with your vendor tool |
+| Machine fan shown when the GPU has none, Linux | Compare the Fan gauge with `sensors` |
+| Hub on macOS or Windows (Docker Desktop), aggregator only | Report whether it starts and receives agents |
+
+**Planned**: process list on macOS, roles and permissions (RBAC).
+
+## Stability
+
+GpuViewR follows [Semantic Versioning](https://semver.org/). From 1.0.0,
+every 1.x release keeps working with what you already have:
+
+- agents of any 1.x version talk to a hub of any 1.x version;
+- the REST API (`/api/v1`), the MCP tools, the Prometheus metric names and
+  the `.env` settings keep their names and meaning;
+- the database upgrades itself, no step by hand.
+
+Anything that breaks one of these waits for 2.0 and is announced in the
+[changelog](CHANGELOG.md). Experimental features are outside this promise.
 
 ## Documentation
 
 | | |
 |---|---|
-| [Install & configuration](Docs/INSTALL.md) | Hub install, update, first login, `.env` reference, troubleshooting |
+| [Install & configuration](Docs/INSTALL.md) | Hub install, update, first login, `.env` reference, reverse proxy, troubleshooting |
 | [Remote hosts](Docs/REMOTE_HOSTS.md) | Linux, Docker, Windows, macOS agents, multi-hub, auto-update |
 | [Agent reference](agent/README.md) | Every agent install mode and environment variable |
 | [API & MCP](Docs/API.md) | Read-only REST API and MCP server, tokens, endpoints, tools |
 | [Architecture](Docs/ARCHITECTURE.md) | How hub and agents fit together, collectors per platform |
-| [Migration](Docs/MIGRATION.md) | Coming from bigsk1/gpu-monitor, upgrade notes |
+| [Migration](Docs/MIGRATION.md) | Coming from bigsk1/gpu-monitor or from a 0.x release |
 | [Changelog](CHANGELOG.md) | Every release |
-
-## Roadmap and help wanted
-
-**The agents work today** on most machines: Linux with NVIDIA or AMD
-(systemd or Docker, APUs included) and Windows with NVIDIA or AMD, all
-reporting to a Linux hub with the LLM-aware process list. What remains is
-hardware nobody has tested yet (macOS, Intel, discrete Radeon fan speed)
-and the hub outside Linux.
-
-Your reports are what moves those forward: open an
-[issue](https://github.com/Erreur32/GpuViewR/issues) with what you see, even
-"it works".
-
-| Area | Status | How you can help |
-|---|---|---|
-| **Linux agent, NVIDIA** (systemd or Docker) | ✅ Works, used daily | Docker agent on a recent driver: keep `pid: host` (in the compose files since v0.11.15, the UI tells you if it's missing) |
-| **Linux agent, AMD**, APUs included (Strix Halo) | ✅ Works, used daily; process list read from the kernel, `rocm-smi` no longer needed (v0.11.17); APU memory shown as VRAM + GTT (v0.11.21) | |
-| **Windows agent, NVIDIA** | ✅ Works (RTX 3090 Ti gaming PC, Quadro RTX 4000 on a 2018 driver since v0.11.20) | |
-| **Windows agent, AMD** | ✅ Works through Windows performance counters: GPU % and VRAM only, no fan, temperature or power (shown as N/A) | |
-| **Hub on Linux + Docker** | ✅ Works, used daily | |
-| Fan speed on discrete Radeon cards, Linux (v0.11.17) | Tested on fixtures only | Compare GpuViewR's fan % with your vendor tool |
-| AMD without ROCm installed | Kernel path used daily on Jarvis; the installer on such a host is untested | Report the installer output |
-| Windows agent, Intel GPU | Should work through the same counters, untested | Report whether GPU % moves under load |
-| Intel GPUs on Linux, i915 / xe (v0.11.0) | Tested on fixtures only | Report GPU %, memory and the process list |
-| macOS agent (Apple Silicon) | Tested on synthetic data only, never on a real Mac | Two-minute capture: [Help the macOS agent](agent/README.md#help-the-macos-agent) |
-| macOS process list | Planned, needs a Mac to build against | Same capture as above |
-| Hub on macOS (Docker Desktop) | Aggregator only, untested | Report whether it starts and receives agents |
-| Hub on Windows (Docker Desktop / WSL2) | Untested | Same |
-| Machine fan as a fallback when the GPU has none, Linux (v0.14.0) | Tested on fixtures only | Report the Fan gauge ("machine fan, not the GPU") against `sensors` |
-| Filesystem handshake (replaces the sidecar bootstrap secret) | Planned | |
-| Roles and permissions (RBAC) | Planned | |
 
 ## Contributing
 

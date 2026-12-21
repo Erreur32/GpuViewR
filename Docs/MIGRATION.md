@@ -1,9 +1,34 @@
-# Migration from bigsk1/gpu-monitor → GpuViewR
+# Migration
+
+Two cases: [coming from a 0.x release](#from-0x-to-10) of GpuViewR, or
+[coming from bigsk1/gpu-monitor](#from-bigsk1gpu-monitor).
+
+## From 0.x to 1.0
+
+Nothing to do from 0.20.x: `docker compose pull && docker compose up -d`.
+The database upgrades itself and agents keep their token.
+
+From an older 0.x release, read the upgrade notes of each version you
+skip in the [changelog](../CHANGELOG.md). The ones that need a step by hand:
+
+- **Before 0.13.0**: Docker agents need one extra mount, see
+  [Troubleshooting](INSTALL.md#troubleshooting).
+- **Before 0.20.0**: everyone signs in again once, and a hub behind a
+  reverse proxy that isn't on its machine (or with Docker) needs
+  `TRUST_PROXY`, see [Behind a reverse proxy](INSTALL.md#behind-a-reverse-proxy).
+- **Before 0.20.2**: Docker agents on a host with AppArmor need the two
+  `security_opt` lines of the official compose file, or processes started
+  on the host are missing from the list.
+
+Old 0.x agents still report to a 1.0 hub; turn on auto-update for them in
+Settings → Hosts, or reinstall them from the Add host dialog.
+
+## From bigsk1/gpu-monitor
 
 GpuViewR is a from-scratch reimplementation but preserves the **`gpu_metrics`
 SQLite schema** so existing histories can be imported optionally.
 
-## Option A: Fresh start (recommended)
+### Option A: Fresh start (recommended)
 
 Simplest path. Stop the old container, start GpuViewR, register the first user.
 
@@ -21,7 +46,7 @@ Open `http://localhost:7510`: register the first account (becomes admin).
 You lose the old historical data, but you start clean on the new schema
 (extra columns: gpu_index, fan_speed, clocks).
 
-## Option B: Import old history
+### Option B: Import old history
 
 The old DB lives at `<old-dir>/history/gpu_metrics.db`. Run the importer once:
 
