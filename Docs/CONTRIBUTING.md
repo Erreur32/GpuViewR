@@ -84,14 +84,18 @@ git push origin vX.Y.Z
 
 What runs where:
 
-- **Push to `main`**: `docker-publish.yml` publishes `ghcr.io/erreur32/gpuviewr:latest`
-  and `ghcr.io/erreur32/gpuviewr-agent:latest`. Hubs that pull `:latest`
-  then push the new agent bundle to connected agents (`agent_update` over
-  the WebSocket), so agents usually update before the tag exists.
-- **Tag `vX.Y.Z`**: `docker-publish.yml` adds the `:X.Y.Z` image tags and
+- **PR and push to `main`**: `docker-publish.yml` builds both images (hub and
+  agent, amd64 + arm64) and publishes nothing. `latest` and the version tags
+  do not move.
+- **Tag `vX.Y.Z`**: `docker-publish.yml` publishes `ghcr.io/erreur32/gpuviewr`
+  and `ghcr.io/erreur32/gpuviewr-agent` with the tags `latest`, `X.Y.Z`, `X.Y`
+  and `X`. Hubs that pull `:latest` then push the new agent bundle to
+  connected agents (`agent_update` over the WebSocket).
   `release.yml` creates the GitHub Release from the CHANGELOG section.
   Users on an older version see the in-app update banner
   (`docker compose pull && docker compose up -d`).
+- **Manual run** of `docker-publish.yml`: publishes when started on a
+  `vX.Y.Z` tag, only builds when started on `main`.
 
 `./scripts/update-version.sh X.Y.Z --tag-push` still exists (bump, commit,
 tag and push in one go) but skips the PR, keep it for emergencies.
