@@ -17,9 +17,9 @@ const CACHE_KEY = 'update_check_cache';
 const DEFAULT_FREQUENCY_HOURS = 24;
 const DEFAULT_ENABLED = true;
 const RELEASE_NOTES_MAX = 800;
-/** Re-check delay while the running build is newer than the newest tag:
- *  `:latest` is published on merge, the tag comes minutes later. */
-const AHEAD_OF_TAG_TTL_MS = 10 * 60_000;
+/** Re-check delay while a release is still being published, or while the
+ *  running build is newer than the newest tag. */
+const UNSETTLED_TTL_MS = 10 * 60_000;
 
 export interface UpdateCheckConfig {
   enabled: boolean;
@@ -244,7 +244,8 @@ export const updateService = {
     };
   },
 
-  /** Verify the image tag has been built on GHCR (anonymous pull token). */
+  /** True once `latest` is this very version on GHCR (anonymous pull token).
+   *  The CI moves `latest` last, so both images and the release exist. */
   async dockerImageAvailable(version: string): Promise<boolean> {
     try {
       const tokenRes = await fetch(
@@ -254,19 +255,26 @@ export const updateService = {
       const tokenData = (await tokenRes.json()) as { token?: string };
       if (!tokenData.token) return false;
 
-      const manifestRes = await fetch(`https://ghcr.io/v2/${GHCR_IMAGE}/manifests/${version}`, {
-        method: 'HEAD',
-        headers: {
-          Authorization: `Bearer ${tokenData.token}`,
-          Accept: 'application/vnd.docker.distribution.manifest.v2+json,application/vnd.docker.distribution.manifest.list.v2+json,application/vnd.oci.image.manifest.v1+json,application/vnd.oci.image.index.v1+json',
-        },
-      });
-      return manifestRes.ok;
+      const [released, latest] = await Promise.all(
+        [version, 'latest'].map((tag) => fetchImageDigest(tag, tokenData.token as string)),
+      );
+      return released !== null && released === latest;
     } catch {
       return false;
     }
   },
 };
+
+async function fetchImageDigest(tag: string, token: string): Promise<string | null> {
+  const res = await fetch(`https://ghcr.io/v2/${GHCR_IMAGE}/manifests/${tag}`, {
+    method: 'HEAD',
+    headers: {
+      Authorization: `Bearer ${token}`,
+      Accept: 'application/vnd.docker.distribution.manifest.v2+json,application/vnd.docker.distribution.manifest.list.v2+json,application/vnd.oci.image.manifest.v1+json,application/vnd.oci.image.index.v1+json',
+    },
+  });
+  return res.ok ? res.headers.get('docker-content-digest') : null;
+}
 
 function clamp(n: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, n));
@@ -313,13 +321,15 @@ function emptyResult(currentVersion: string, checkedAt: string): UpdateCheckResu
   };
 }
 
-/** A result saying "latest = older than what runs" only means the tag
- *  wasn't pushed yet when it was fetched: keep it briefly, not for hours. */
-export function cacheTtlMs(result: Pick<UpdateCheckResult, 'currentVersion' | 'latestVersion'>, frequencyHours: number): number {
+/** Two results are only true for minutes, keep them briefly: "latest = older
+ *  than what runs" (tag not pushed yet) and "update whose image is not ready"
+ *  (release still being published). */
+export function cacheTtlMs(result: Pick<UpdateCheckResult, 'currentVersion' | 'latestVersion' | 'updateAvailable' | 'dockerReady'>, frequencyHours: number): number {
   const full = frequencyHours * 3_600_000;
   const ahead = result.latestVersion !== null
     && updateService.compareVersions(result.currentVersion, result.latestVersion) > 0;
-  return ahead ? Math.min(full, AHEAD_OF_TAG_TTL_MS) : full;
+  const publishing = result.updateAvailable && !result.dockerReady;
+  return ahead || publishing ? Math.min(full, UNSETTLED_TTL_MS) : full;
 }
 
 function buildMessage(current: string, latest: string, updateAvailable: boolean, dockerReady: boolean): string {

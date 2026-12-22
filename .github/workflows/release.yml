@@ -55,4 +55,4 @@ jobs:
           name: GpuViewR ${{ steps.ver.outputs.tag }}
           body: ${{ steps.notes.outputs.body }}
           draft: false
-          prerelease: false
+          prerelease: ${{ contains(github.ref_name, '-') }}
