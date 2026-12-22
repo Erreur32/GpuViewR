@@ -63,33 +63,7 @@ The Scorecard badge in the README links to the public dashboard.
 
 ---
 
-## 4. Snyk (free for open-source)
-
-[`snyk.yml`](snyk.yml) runs two scans on every push/PR (SAST is left to
-CodeQL, Snyk Code is not enabled on the org):
-
-- **Snyk Open Source**: npm dependency vulnerabilities (severity ≥ high)
-- **Snyk Container**: Docker image scan (severity ≥ high, excluding base
-  image vulns)
-
-### Setup
-
-1. Sign up at [snyk.io](https://snyk.io) (free tier)
-2. Go to **Account settings → API token** → copy the token
-3. On GitHub: **Settings → Secrets and variables → Actions →
-   New repository secret**
-   - Name: `SNYK_TOKEN`
-   - Value: paste the token from Snyk
-4. Push (or re-run the failed workflow): the Snyk badge in the README
-   should turn green
-
-The workflow uses `continue-on-error: true` everywhere, so a missing secret
-won't break CI; the SARIF upload step simply skips when there's no result
-file.
-
----
-
-## 5. SonarCloud (free for open-source)
+## 4. SonarCloud (free for open-source)
 
 [`sonarcloud.yml`](sonarcloud.yml) + [`sonar-project.properties`](../../sonar-project.properties)
 run a code-quality scan and publish the result to
@@ -132,5 +106,5 @@ once or trigger manually from the **Actions** tab to reactivate.
 ### A SARIF file fails to upload
 
 The workflows guard the upload step with `if: always() && hashFiles(...)`.
-If the SARIF was never produced (e.g. missing `SNYK_TOKEN`), the upload step
+If the SARIF was never produced (e.g. the scan step failed), the upload step
 is silently skipped: that's the intended behavior.
