@@ -108,3 +108,12 @@ jobs:
           cache-from: type=gha,scope=${{ matrix.cache_scope }}
           cache-to: type=gha,mode=max,scope=${{ matrix.cache_scope }}
           platforms: linux/amd64,linux/arm64
+
+  # Waits for both images: if one fails, no release is created. After a
+  # failure, "Re-run failed jobs" on the same run finishes the release.
+  release:
+    needs: build-and-push
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    permissions:
+      contents: write
+    uses: ./.github/workflows/release.yml

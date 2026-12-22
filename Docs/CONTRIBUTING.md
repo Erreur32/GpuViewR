@@ -91,11 +91,14 @@ What runs where:
   and `ghcr.io/erreur32/gpuviewr-agent` with the tags `latest`, `X.Y.Z`, `X.Y`
   and `X`. Hubs that pull `:latest` then push the new agent bundle to
   connected agents (`agent_update` over the WebSocket).
-  `release.yml` creates the GitHub Release from the CHANGELOG section.
+  Once both images are published, it calls `release.yml`, which creates the
+  GitHub Release from the CHANGELOG section. If an image fails, there is no
+  release: use "Re-run failed jobs" on that run.
   Users on an older version see the in-app update banner
   (`docker compose pull && docker compose up -d`).
 - **Manual run** of `docker-publish.yml`: publishes when started on a
-  `vX.Y.Z` tag, only builds when started on `main`.
+  `vX.Y.Z` tag, only builds when started on `main`. It never creates a
+  release.
 
 `./scripts/update-version.sh X.Y.Z --tag-push` still exists (bump, commit,
 tag and push in one go) but skips the PR, keep it for emergencies.

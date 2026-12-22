@@ -1,11 +1,12 @@
 name: Release on tag
 
+# Called by docker-publish.yml once both images of a vX.Y.Z tag are published,
+# so a release never points to an image that does not exist.
 on:
-  push:
-    tags:
-      - 'v*.*.*'
+  workflow_call:
 
-permissions: read-all
+permissions:
+  contents: read
 
 jobs:
   create-release:
