@@ -33,7 +33,7 @@ npm run dev:mock     # synthetic GPUs, no hardware needed
 npm run dev:demo     # the public demo build (fake backend in the browser)
 ```
 
-CI runs the build, CodeQL, SonarCloud and Snyk on every PR. Keep the
+CI runs the build, CodeQL and SonarCloud on every PR. Keep the
 SonarCloud quality gate green.
 
 ## Conventions
