@@ -87,18 +87,25 @@ What runs where:
 - **PR and push to `main`**: `docker-publish.yml` builds both images (hub and
   agent, amd64 + arm64) and publishes nothing. `latest` and the version tags
   do not move.
-- **Tag `vX.Y.Z`**: `docker-publish.yml` publishes `ghcr.io/erreur32/gpuviewr`
-  and `ghcr.io/erreur32/gpuviewr-agent` with the tags `latest`, `X.Y.Z`, `X.Y`
-  and `X`. Hubs that pull `:latest` then push the new agent bundle to
-  connected agents (`agent_update` over the WebSocket).
-  Once both images are published, it calls `release.yml`, which creates the
-  GitHub Release from the CHANGELOG section. If an image fails, there is no
-  release: use "Re-run failed jobs" on that run.
-  Users on an older version see the in-app update banner
-  (`docker compose pull && docker compose up -d`).
-- **Manual run** of `docker-publish.yml`: publishes when started on a
-  `vX.Y.Z` tag, only builds when started on `main`. It never creates a
-  release.
+- **Tag `vX.Y.Z`**: `docker-publish.yml` works in this order, and each step
+  waits for the one before:
+  1. publish `ghcr.io/erreur32/gpuviewr:X.Y.Z` and
+     `ghcr.io/erreur32/gpuviewr-agent:X.Y.Z`;
+  2. create the GitHub Release from the CHANGELOG section (`release.yml`);
+  3. point `latest`, `X` and `X.Y` at these images (same digest), only when no
+     newer version exists.
+
+  Users who follow `latest`, and the in-app update banner, therefore only see
+  complete releases. Hubs that pull `:latest` then push the new agent bundle
+  to connected agents (`agent_update` over the WebSocket). If a step fails,
+  `latest` does not move: use "Re-run failed jobs" on that run.
+- **A published `X.Y.Z` image is never rewritten**, a new run skips it. To fix
+  a bad release, publish a new version.
+- **Pre-release tag** (`vX.Y.Z-rc.1`): publishes that image and a GitHub
+  pre-release, `latest` does not move.
+- **Manual run** of `docker-publish.yml`: on a `vX.Y.Z` tag it publishes the
+  image if it is missing, on `main` it only builds. It never creates a release
+  and never moves `latest`.
 
 `./scripts/update-version.sh X.Y.Z --tag-push` still exists (bump, commit,
 tag and push in one go) but skips the PR, keep it for emergencies.
