@@ -1,12 +1,7 @@
-release: v1.0.0 first stable release
+release: v1.0.1 update alerts only for complete releases
 
-GpuViewR follows Semantic Versioning from now on: 1.x agents, the
-REST API, MCP tools, Prometheus metric names and .env settings stay
-compatible across 1.x.
-
-- README rewritten: stable and experimental support, stability promise,
-  image tags (latest, 1, 1.0, 1.0.0)
-- Docs/MIGRATION.md: "From 0.x to 1.0" section
-- Docs/INSTALL.md: image tags in the Update section
-- macOS agent, Intel, Radeon fan, machine fan fallback, hub on macOS or
-  Windows marked experimental
+- latest, 1 and 1.0 move last, after both images and the GitHub release
+- a published X.Y.Z image is never rewritten
+- the update banner waits for latest to be the new version, and checks
+  again after 10 minutes while a release is being published
+- react-router-dom update

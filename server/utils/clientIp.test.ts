@@ -24,7 +24,7 @@ test('parseTrustedProxies: addresses, ranges, presets; anything else throws', ()
   assert.equal(list.check('198.51.100.5'), false);
   assert.equal(list.check('fd00::1', 'ipv6'), true);
   for (const bad of ['1', 'true', '10.0.0.0/33', '10.0.0.0/', '10.0.0.0/8/8', 'proxy.lan']) {
-    assert.throws(() => parseTrustedProxies(bad), undefined, bad);
+    assert.throws(() => parseTrustedProxies(bad), Error, bad);
   }
 });
 

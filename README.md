@@ -100,7 +100,7 @@ becomes admin.
 
 **Update:** `docker compose pull && docker compose up -d`. The images
 are tagged `latest`, `1` (any 1.x release, never a breaking change),
-`1.0` and `1.0.0`: pin the one you prefer in `docker-compose.yaml`.
+`1.0` and `1.0.1`: pin the one you prefer in `docker-compose.yaml`.
 
 Compose files to write by hand, `.env` settings, reverse proxy, hub on
 macOS: [Docs/INSTALL.md](Docs/INSTALL.md).

@@ -5,6 +5,19 @@ All notable changes to GpuViewR are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.1] - 2026-12-22
+
+### Changed
+
+- Docker images are published only by a release. `latest`, `1` and `1.0` move last, once the hub image, the agent image and the GitHub release all exist: a Watchtower alert now always means a new, complete version.
+- A published `X.Y.Z` image is never rewritten.
+- Dependencies: react-router-dom.
+
+### Fixed
+
+- The update banner could appear while a release was still being published, or after one whose agent image had failed. It now waits for `latest` to be the new version, and checks again after 10 minutes instead of a day.
+- The `1.0.0` image had been rebuilt after its release by later merges. Use `1.0.1` to pin an exact version.
+
 ## [1.0.0] - 2026-12-21
 
 **First stable release.** GpuViewR now follows Semantic Versioning: every
