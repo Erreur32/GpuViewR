@@ -505,6 +505,9 @@
     "up_to_date_title": "Vous êtes à jour",
     "up_to_date_subtitle": "GpuViewR v{{version}} est la dernière version.",
     "update_available_title": "GpuViewR {{version}} est disponible",
+    "not_ready": "image Docker pas encore prête",
+    "not_ready_title": "GpuViewR {{version}} n'est pas encore prête",
+    "not_ready_subtitle": "Son image Docker est en cours de publication. Réessayez dans quelques minutes.",
     "check_failed": "Échec de la vérification"
   },
   "common": {

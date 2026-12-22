@@ -97,9 +97,10 @@ export default function UpdateSettings() {
           <div>{t('updates.current')}: <strong style={{ color: 'var(--gv-text)' }}>{result.currentVersion}</strong></div>
           <div>
             {t('updates.latest')}:{' '}
-            <strong style={{ color: result.updateAvailable ? 'var(--gv-accent)' : 'var(--gv-text)' }}>
+            <strong style={{ color: result.updateAvailable && result.dockerReady ? 'var(--gv-accent)' : 'var(--gv-text)' }}>
               {result.latestVersion ?? '-'}
             </strong>
+            {result.updateAvailable && !result.dockerReady ? ` · ${t('updates.not_ready')}` : ''}
           </div>
           <div className="opacity-70">
             {t('updates.last_check')}: {new Date(result.checkedAt).toLocaleString()}
@@ -148,6 +149,11 @@ export default function UpdateSettings() {
               notify('warn', t('updates.check_failed'), undefined, 6000);
             } else if (r.error) {
               notify('error', t('updates.check_failed'), r.error, 6000);
+            } else if (r.updateAvailable && !r.dockerReady) {
+              notify('info',
+                t('updates.not_ready_title', { version: r.latestVersion ?? '' }),
+                t('updates.not_ready_subtitle'),
+                6000);
             } else if (r.updateAvailable) {
               notify('success',
                 t('updates.update_available_title', { version: r.latestVersion ?? '' }),
