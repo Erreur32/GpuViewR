@@ -1,7 +1,7 @@
-release: v1.0.1 update alerts only for complete releases
+release: v1.0.2 security updates of ws, mqtt and i18next
 
-- latest, 1 and 1.0 move last, after both images and the GitHub release
-- a published X.Y.Z image is never rewritten
-- the update banner waits for latest to be the new version, and checks
-  again after 10 minutes while a release is being published
-- react-router-dom update
+- ws 8.23.4 in the hub and in the agent (two remote denial of service
+  flaws), mqtt 5.18.1, i18next 27.2.16
+- minimatch 11.0.31 in the build tools
+- changelog also covers the update check fix (#277) and the new node
+  base image (#279, #280)
