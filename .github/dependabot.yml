@@ -10,9 +10,12 @@
 #
 version: 2
 updates:
-  # npm dependencies (server + frontend share a single root package.json)
+  # npm dependencies: server + frontend share the root package.json, the
+  # agent has its own package.json and lockfile.
   - package-ecosystem: npm
-    directory: /
+    directories:
+      - /
+      - /agent
     schedule:
       interval: weekly
       day: monday
