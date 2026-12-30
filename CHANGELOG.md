@@ -5,6 +5,24 @@ All notable changes to GpuViewR are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.2] - 2026-12-30
+
+### Security
+
+- ws 8.23.4, in the hub and in the agent: fixes two remote denial of service flaws (GHSA-8862-65x6-997w, GHSA-25qv-j4h4-x525).
+- mqtt 5.18.1: checks the certificate of a broker given by IP correctly through a SOCKS proxy (GHSA-2xf5-7hjp-m672), and handles reserved topic names (GHSA-vqph-33jr-fw49).
+- i18next 27.2.16: fixes an escaping flaw in nested translations (GHSA-5xg9-f724-hv46).
+- minimatch 11.0.31, build tools only (GHSA-p9q2-3w37-w9wr).
+
+### Changed
+
+- Docker images are built on the latest `node:22-trixie-slim`.
+- Dependencies: zustand, vite, postcss-selector-parser.
+
+### Fixed
+
+- "Check now" and the About page announced a new version before its Docker image was ready. They now follow the same rule as the dashboard banner.
+
 ## [1.0.1] - 2026-12-22
 
 ### Changed
