@@ -820,6 +820,7 @@
     "ep_gpus": "dernière mesure de chaque GPU",
     "ep_history": "série temporelle d'un GPU",
     "ep_stats": "min / moy / max d'un GPU",
+    "ep_stats_all": "min / moy / max de tous les GPU du parc",
     "ep_processes": "processus sur les GPU d'un hôte",
     "ep_llm": "processus LLM de tout le parc",
     "mcp_title": "Serveur MCP (lecture seule)",

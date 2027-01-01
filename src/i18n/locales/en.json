@@ -820,6 +820,7 @@
     "ep_gpus": "latest reading of every GPU",
     "ep_history": "time series of one GPU",
     "ep_stats": "min / avg / max of one GPU",
+    "ep_stats_all": "min / avg / max of every GPU of the fleet",
     "ep_processes": "processes on the GPUs of a host",
     "ep_llm": "LLM processes of the whole fleet",
     "mcp_title": "MCP server (read-only)",

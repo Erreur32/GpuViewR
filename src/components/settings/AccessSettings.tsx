@@ -27,6 +27,7 @@ const API_ENDPOINTS: ReadonlyArray<{ path: string; key: string }> = [
   { path: '/api/v1/gpus?host=<id>', key: 'access.ep_gpus' },
   { path: '/api/v1/gpus/history?host=<id>&gpu=0&range=1h', key: 'access.ep_history' },
   { path: '/api/v1/gpus/stats?host=<id>&gpu=0&range=24h', key: 'access.ep_stats' },
+  { path: '/api/v1/gpus/stats/all?range=24h', key: 'access.ep_stats_all' },
   { path: '/api/v1/processes?host=<id>&gpu=0', key: 'access.ep_processes' },
   { path: '/api/v1/llm', key: 'access.ep_llm' },
 ];
